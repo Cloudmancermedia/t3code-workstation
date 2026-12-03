@@ -101,6 +101,36 @@ describe('instance', () => {
   });
 });
 
+describe('bootstrap', () => {
+  function userData(): string {
+    const instance = Object.values(template.findResources('AWS::EC2::Instance'))[0] as any;
+    return JSON.stringify(instance.Properties.UserData);
+  }
+
+  test('user data downloads the scripts asset and runs bootstrap with the data volume ID', () => {
+    const ud = userData();
+    expect(ud).toContain('aws s3 cp --region us-east-1 s3://');
+    expect(ud).toContain('/opt/workstation/bootstrap.sh');
+    expect(ud).toMatch(/VOLUME_ID=/);
+    expect(ud).toMatch(/"Ref":"StorageDataVolume[A-Z0-9]+"/);
+  });
+
+  test('user data logs to a file and stops on the first error', () => {
+    const ud = userData();
+    expect(ud).toContain('set -euo pipefail');
+    expect(ud).toContain('/var/log/workstation-bootstrap.log');
+  });
+
+  test('instance role can read the scripts asset', () => {
+    const policies = template.findResources('AWS::IAM::Policy');
+    const instancePolicy = Object.entries(policies).find(([id]) => id.startsWith('WorkstationInstance'));
+    expect(instancePolicy).toBeDefined();
+    const statements = JSON.stringify((instancePolicy![1] as any).Properties.PolicyDocument.Statement);
+    expect(statements).toContain('s3:GetObject');
+    expect(statements).not.toMatch(/s3:PutObject|s3:DeleteObject/);
+  });
+});
+
 describe('persistent storage', () => {
   test('data volume is 50 GB encrypted gp3, retained, in the instance AZ, and tagged for backup', () => {
     template.hasResource('AWS::EC2::Volume', {

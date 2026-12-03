@@ -24,8 +24,13 @@ export class WorkstationStack extends Stack {
     // Resolved once and cached in cdk.context.json, so AMI updates are deliberate.
     const machineImage = MachineImage.fromSsmParameter(UBUNTU_AMI_PARAMETER, { cachedInContext: true });
 
-    const workstation = new Workstation(this, 'Workstation', { config, machineImage });
-    const storage = new PersistentStorage(this, 'Storage', { config, instance: workstation.instance });
+    const storage = new PersistentStorage(this, 'Storage', { config });
+    const workstation = new Workstation(this, 'Workstation', {
+      config,
+      machineImage,
+      dataVolumeId: storage.volume.volumeId,
+    });
+    storage.attachTo(workstation.instance);
     new BackupPolicy(this, 'Backup', { config });
     const power = new PowerController(this, 'PowerController', { config, instance: workstation.instance });
 

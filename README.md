@@ -4,7 +4,7 @@ A persistent cloud workstation on EC2 for running T3 Code, reached through T3 Co
 
 ## Status
 
-Phase 1 (infrastructure) is written and tested but not deployed. Bootstrap scripts (Phase 2) and the T3 Code service (Phase 3) are not written yet, so a deployed instance would boot plain Ubuntu with the data volume attached but unmounted.
+Phase 1 (infrastructure) and Phase 2 (bootstrap scripts) are written and tested but not deployed. Phase 3 (T3 Code install and T3 Connect) is next. After deploy, follow [docs/setup.md](docs/setup.md).
 
 ## Layout
 
@@ -15,7 +15,8 @@ Phase 1 (infrastructure) is written and tested but not deployed. Bootstrap scrip
 | `lib/workstation-stack.ts` | The stack: wires the constructs, budget, and outputs |
 | `lib/constructs/` | `workstation` (VPC, security group, instance), `persistent-storage` (data volume), `power-controller` (Lambda, Function URL, nightly schedule), `backup-policy` (DLM snapshots) |
 | `lambda/power-controller/handler.ts` | Start, stop, status, and shutdown hold |
-| `test/` | CDK assertion tests and handler unit tests |
+| `scripts/` | First-boot bootstrap: `mount-storage.sh` (data volume at `/home/ubuntu`), `install-system.sh` (swap, packages, gh, Docker, AWS CLI, SSM Agent), `configure-tailscale.sh`, `install-user-tools.sh` (nvm/Node, pnpm, CDK, uv, Claude Code) |
+| `test/` | CDK assertion tests, handler unit tests, mount script tests (stubbed disk commands), shellcheck |
 
 ## Prerequisites
 
@@ -32,10 +33,13 @@ Phase 1 (infrastructure) is written and tested but not deployed. Bootstrap scrip
 ```bash
 pnpm install
 pnpm typecheck
+pnpm lint       # shellcheck on scripts/
 pnpm test
 pnpm cdk synth --profile blk
 pnpm cdk diff --profile blk
 ```
+
+Changing anything in `scripts/` restarts the instance on the next deploy; see [docs/setup.md](docs/setup.md#updating-the-scripts-later).
 
 `cdk.context.json` pins the Ubuntu AMI. Delete its `ssm:` entry and synth again only when you mean to move to a new AMI, which replaces the instance (see spec section 3.1).
 

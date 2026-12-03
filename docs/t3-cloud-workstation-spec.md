@@ -133,7 +133,8 @@ An EBS volume is Availability Zone-specific. Instance replacement must coordinat
 CloudFormation cannot move the data volume to a replacement instance: it creates the new instance and attachment before deleting the old ones, so the new attachment fails while the old instance still holds the volume. Decided approach (Q2, 2026-12-02): make replacement impossible by accident and do it by hand when needed. Replacement should be rare, and losing the instance itself is acceptable because all state lives on the data volume and snapshots.
 
 - Pin the AMI in `cdk.context.json` (3.2).
-- Keep user-data changes from replacing the instance (the CDK `Instance` default, `userDataCausesReplacement: false`).
+- Keep user-data changes from replacing the instance (the CDK `Instance` default, `userDataCausesReplacement: false`). CloudFormation still **restarts** the instance when user data changes ("Update requires: Some interruptions"), which happens whenever a file in `scripts/` changes.
+- Know what does force replacement: `ImageId` and `LaunchTemplate` ("Update requires: Replacement" in the `AWS::EC2::Instance` reference). CDK creates a launch template for `requireImdsv2`, so changing metadata options replaces the instance. Termination protection makes an unplanned replacement fail instead of proceeding.
 - Enable EC2 API termination protection, which also makes an unplanned CloudFormation replacement fail instead of proceeding.
 - Document the manual procedure in `docs/disaster-recovery.md`: stop the instance, detach the volume, deploy the replacement, attach, verify the mount, re-enroll Tailscale (5.1), and confirm T3 Connect reconnects (5.2). Keep the runbook short.
 

@@ -1,4 +1,6 @@
+import * as path from 'node:path';
 import { Construct } from 'constructs';
+import { Stack } from 'aws-cdk-lib';
 import {
   BlockDeviceVolume,
   CpuCredits,
@@ -9,13 +11,17 @@ import {
   IpAddresses,
   SecurityGroup,
   SubnetType,
+  UserData,
   Vpc,
 } from 'aws-cdk-lib/aws-ec2';
+import { Asset } from 'aws-cdk-lib/aws-s3-assets';
 import { WorkstationConfig } from '../../config/workstation-config';
 
 export interface WorkstationProps {
   config: WorkstationConfig;
   machineImage: IMachineImage;
+  /** Passed to bootstrap so it mounts the right volume. */
+  dataVolumeId: string;
 }
 
 /** Dedicated VPC, outbound-only security group, and the EC2 instance. */
@@ -40,6 +46,28 @@ export class Workstation extends Construct {
       allowAllOutbound: true,
     });
 
+    // scripts/ is zipped into an asset; user data downloads and runs it on first boot.
+    // Changing a script changes the user data, and CloudFormation then restarts (not replaces)
+    // the instance. Re-run bootstrap afterwards with `sudo workstation-bootstrap`.
+    const scripts = new Asset(this, 'Scripts', { path: path.join(__dirname, '../../scripts') });
+    const region = Stack.of(this).region;
+    const userData = UserData.forLinux({ shebang: '#!/bin/bash' });
+    userData.addCommands(
+      'set -euo pipefail',
+      'exec > >(tee -a /var/log/workstation-bootstrap.log) 2>&1',
+      'export DEBIAN_FRONTEND=noninteractive',
+      // Install AWS CLI v2 if the AMI lacks it; it fetches the asset.
+      'if ! command -v aws >/dev/null; then',
+      '  apt-get update -q && apt-get install -y -q unzip curl',
+      '  curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip -o /tmp/awscliv2.zip',
+      '  rm -rf /tmp/aws && unzip -q /tmp/awscliv2.zip -d /tmp && /tmp/aws/install --update',
+      'fi',
+      `aws s3 cp --region ${region} s3://${scripts.s3BucketName}/${scripts.s3ObjectKey} /tmp/workstation-scripts.zip`,
+      'rm -rf /opt/workstation && mkdir -p /opt/workstation',
+      'unzip -q /tmp/workstation-scripts.zip -d /opt/workstation',
+      `VOLUME_ID=${props.dataVolumeId} bash /opt/workstation/bootstrap.sh`,
+    );
+
     this.instance = new Instance(this, 'Instance', {
       vpc,
       vpcSubnets: { subnetType: SubnetType.PUBLIC },
@@ -47,6 +75,7 @@ export class Workstation extends Construct {
       securityGroup,
       instanceType: new InstanceType(config.instanceType),
       machineImage: props.machineImage,
+      userData,
       creditSpecification: CpuCredits.UNLIMITED,
       requireImdsv2: true,
       disableApiTermination: true,
@@ -63,5 +92,6 @@ export class Workstation extends Construct {
         },
       ],
     });
+    scripts.grantRead(this.instance.role);
   }
 }

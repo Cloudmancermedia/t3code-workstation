@@ -5,11 +5,10 @@ import { BACKUP_TAG, WorkstationConfig } from '../../config/workstation-config';
 
 export interface PersistentStorageProps {
   config: WorkstationConfig;
-  instance: Instance;
 }
 
 /**
- * The retained development volume, mounted at /home/ubuntu by bootstrap.
+ * The retained development volume, mounted at /home/ubuntu by scripts/mount-storage.sh.
  * It outlives the instance; replacing the instance is a manual procedure (spec 3.1).
  */
 export class PersistentStorage extends Construct {
@@ -28,9 +27,11 @@ export class PersistentStorage extends Construct {
       removalPolicy: RemovalPolicy.RETAIN,
     });
     Tags.of(this.volume).add(BACKUP_TAG.key, BACKUP_TAG.value);
+  }
 
+  attachTo(instance: Instance): void {
     new CfnVolumeAttachment(this, 'Attachment', {
-      instanceId: props.instance.instanceId,
+      instanceId: instance.instanceId,
       volumeId: this.volume.volumeId,
       device: PersistentStorage.DEVICE,
     });
