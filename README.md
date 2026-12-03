@@ -1,2 +1,57 @@
 # t3code-workstation
-A workstation for running T3code and Tailscale in the cloud
+
+A persistent cloud workstation on EC2 for running T3 Code, reached through T3 Connect and Tailscale SSH. Built with the AWS CDK in TypeScript. The full design is in [docs/t3-cloud-workstation-spec.md](docs/t3-cloud-workstation-spec.md).
+
+## Status
+
+Phase 1 (infrastructure) is written and tested but not deployed. Bootstrap scripts (Phase 2) and the T3 Code service (Phase 3) are not written yet, so a deployed instance would boot plain Ubuntu with the data volume attached but unmounted.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `bin/app.ts` | CDK app entry point |
+| `config/workstation-config.ts` | Region, AZ, sizes, schedule, budget |
+| `lib/workstation-stack.ts` | The stack: wires the constructs, budget, and outputs |
+| `lib/constructs/` | `workstation` (VPC, security group, instance), `persistent-storage` (data volume), `power-controller` (Lambda, Function URL, nightly schedule), `backup-policy` (DLM snapshots) |
+| `lambda/power-controller/handler.ts` | Start, stop, status, and shutdown hold |
+| `test/` | CDK assertion tests and handler unit tests |
+
+## Prerequisites
+
+- Node.js 24 and pnpm on your `PATH`. CDK's Lambda bundler calls `pnpm` directly, so `corepack pnpm` alone is not enough; run `corepack enable pnpm` or install pnpm another way.
+- The `blk` AWS profile, with the account CDK-bootstrapped in `us-east-1`.
+- A budget alert email, kept out of the repo. Put it in `~/.cdk.json`:
+
+  ```json
+  { "context": { "budgetEmail": "you@example.com" } }
+  ```
+
+## Commands
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm cdk synth --profile blk
+pnpm cdk diff --profile blk
+```
+
+`cdk.context.json` pins the Ubuntu AMI. Delete its `ssm:` entry and synth again only when you mean to move to a new AMI, which replaces the instance (see spec section 3.1).
+
+## Power controller
+
+After deploy, the stack outputs `PowerControllerUrl` and `TokenSecretName`. Read the token with:
+
+```bash
+aws secretsmanager get-secret-value --profile blk --secret-id <TokenSecretName> --query SecretString --output text
+```
+
+| Request | Effect |
+|---|---|
+| `POST ?action=start` | Start the instance |
+| `POST ?action=stop` | Stop the instance (ignores any hold) |
+| `GET ?action=status` | Instance state and any active hold |
+| `POST ?action=hold&hours=N` | Skip the 2 AM shutdown for N hours (0 clears, max 72) |
+
+Every request needs `Authorization: Bearer <token>`.
