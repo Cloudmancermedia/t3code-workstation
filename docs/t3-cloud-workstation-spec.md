@@ -7,7 +7,7 @@ Availability Zone: `us-east-1a`
 Deployment profile: `blk`  
 Schedule timezone: `America/Denver`
 
-> **Status: parked (December 2026).** Not deployed. The work MacBook, kept awake and running T3 as a background service (`t3 service install`, `t3 up --connect`), covers the same use (driving agents from a phone or the personal Mac) for $0/month instead of about $40. Revisit this spec if an always-on machine that doesn't depend on that laptop becomes worth the cost. Phases 1 and 2 are built and tested on the `feat/cdk-scaffold` branch; Phase 3 was never started.
+> **Status: parked (December 2026).** Not deployed. The work MacBook, kept awake and running T3 as a background service (`t3 service install`, `t3 up --connect`), covers the same use (driving agents from a phone or the personal Mac) for $0/month instead of about $40. Setup steps: [work-mac-setup.md](work-mac-setup.md). Revisit this spec if an always-on machine that doesn't depend on that laptop becomes worth the cost. Phases 1 and 2 are built and tested on the `feat/cdk-scaffold` branch; Phase 3 was never started.
 
 Design decisions made during review are collected in [section 15](#15-decisions). Guiding rule: build the smallest thing that gives a reliable, persistent workstation; skip features that don't change the daily experience.
 

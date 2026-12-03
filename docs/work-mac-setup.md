@@ -36,6 +36,8 @@ If T3 restarts during `t3 up`, any agent turn in progress stops. Run it when not
 
 Agents only run while the Mac is awake. When it sleeps, T3 goes offline and any running session pauses.
 
+Note your current settings first, so you can undo: `pmset -g custom`.
+
 **Plugged in:** never sleep on the charger. The display can still turn off.
 
 ```bash
@@ -83,5 +85,5 @@ Not yet tested: whether one T3 app shows the local environment and the work Mac 
 
 ```bash
 t3 service uninstall
-sudo pmset -c sleep 10     # or whatever `pmset -g` showed before
+sudo pmset -c sleep <minutes>   # the value `pmset -g custom` showed before
 ```

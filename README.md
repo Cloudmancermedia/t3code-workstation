@@ -4,7 +4,7 @@ A persistent cloud workstation on EC2 for running T3 Code, reached through T3 Co
 
 ## Status
 
-Parked, not deployed. Phase 1 (infrastructure) and Phase 2 (bootstrap scripts) are written and tested; Phase 3 was never started. See the note at the top of the [spec](docs/t3-cloud-workstation-spec.md) for why. If it's revived, follow [docs/setup.md](docs/setup.md) after deploy.
+Parked, not deployed. Phase 1 (infrastructure) and Phase 2 (bootstrap scripts) are written and tested; Phase 3 was never started. See the note at the top of the [spec](docs/t3-cloud-workstation-spec.md) for why. The setup that replaced it is [docs/work-mac-setup.md](docs/work-mac-setup.md). If it's revived, follow [docs/setup.md](docs/setup.md) after deploy.
 
 ## Layout
 
