@@ -66,7 +66,8 @@ Needed for an AMI change, or when the instance itself is lost. CloudFormation ca
 4. Make the change (for example, a new `amiId` in `config/workstation-config.ts`), run `pnpm cdk diff`, and confirm it replaces the instance and the volume attachment, and nothing else. Deploy.
 5. The new instance boots, attaches the volume, and runs bootstrap, which finds the existing filesystem and mounts it. Check with `findmnt /home/ubuntu` over Session Manager.
 6. Re-enroll Tailscale (`sudo tailscale up --ssh`), then remove the old machine from the Tailscale admin console.
-7. Open T3 on your phone. The T3 Connect identity lives in `~/.t3` on the data volume, so the workstation should come back without re-enrolling. If it doesn't, run [cloud-setup.md step 4](cloud-setup.md#4-t3-code) again.
+7. Run `t3 service protect` again as `ubuntu`. Half of its drop-ins live under `/etc/systemd`, on the root disk, so a new instance doesn't have them.
+8. Open T3 on your phone. The T3 Connect identity lives in `~/.t3` on the data volume, so the workstation should come back without re-enrolling. If it doesn't, run [cloud-setup.md step 4](cloud-setup.md#4-t3-code) again.
 
 Not yet verified: that CloudFormation deletes the old, already-detached volume attachment without an error in step 4.
 
