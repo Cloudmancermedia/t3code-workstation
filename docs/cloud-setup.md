@@ -43,10 +43,10 @@ Both credentials land in `/home/ubuntu`, on the data volume, so they survive sto
 
 ## 4. T3 Code
 
-Bootstrap installs the `t3` binary. Enrolling needs your T3 sign-in, so it stays manual. As `ubuntu` over Tailscale SSH:
+Bootstrap installs the `t3` binary. Enrolling needs your T3 sign-in, so it stays manual. As `ubuntu`, over Tailscale SSH or `sudo -iu ubuntu` in a Session Manager shell:
 
 ```bash
-command -v t3 || export PATH="$HOME/.t3/bin:$PATH"   # if a new shell doesn't find it yet
+command -v t3 || export PATH="$HOME/.local/bin:$PATH"   # the Linux installer puts t3 here
 t3 up --connect --no-lan --headless              # T3 Connect + background service; open the printed URL and code
 t3 service protect                               # keeps agents from starving the server of memory; asks for sudo
 t3 status
