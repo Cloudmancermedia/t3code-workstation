@@ -7,7 +7,7 @@ Availability Zone: `us-east-1a`
 Deployment profile: `blk`  
 Schedule timezone: `America/Denver`
 
-> **Status: parked (December 2026).** Not deployed. The work MacBook, kept awake and running T3 as a background service (`t3 service install`, `t3 up --connect`), covers the same use (driving agents from a phone or the personal Mac) for $0/month instead of about $40. Setup steps: [work-mac-setup.md](work-mac-setup.md). Revisit this spec if an always-on machine that doesn't depend on that laptop becomes worth the cost. Phases 1 and 2 are built and tested on the `feat/cdk-scaffold` branch; Phase 3 was never started.
+> **Status: built, not deployed (December 2026).** Phases 1 and 2 are built and tested; Phase 3 isn't started. This is Option B in the [README](../README.md). Option A, a Mac kept awake running T3 as a background service, covers the same use for $0/month when such a Mac is available: [local-host-setup.md](local-host-setup.md).
 
 Design decisions made during review are collected in [section 15](#15-decisions). Guiding rule: build the smallest thing that gives a reliable, persistent workstation; skip features that don't change the daily experience.
 
@@ -477,7 +477,7 @@ t3-cloud-workstation/
 ├── test/
 │   └── workstation-stack.test.ts
 ├── docs/
-│   ├── setup.md
+│   ├── cloud-setup.md
 │   ├── ios-shortcuts.md
 │   └── disaster-recovery.md
 ├── cdk.json
@@ -624,4 +624,4 @@ Settled during the 2026-12-02 review:
 
 ---
 
-**Status:** Architecture specification, reviewed 2026-12-02. All design questions are resolved (section 15). No CDK code has been built, tested, or deployed. The bootstrap commands, T3 Code service configuration, cost assumptions, and recovery workflow require validation during implementation.
+**Status:** Architecture specification, reviewed 2026-12-02. All design questions are resolved (section 15). Phases 1 and 2 are built and tested; nothing is deployed. The bootstrap commands, T3 Code service configuration, cost assumptions, and recovery workflow require validation during implementation.

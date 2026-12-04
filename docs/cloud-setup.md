@@ -1,6 +1,6 @@
-# Setup after deploy
+# Option B: cloud workstation setup after deploy
 
-What to do once `cdk deploy` finishes. Bootstrap handles the machine itself; the steps here need your sign-in, so they stay manual.
+What to do once `cdk deploy` finishes. For the no-cloud alternative, see [Option A](local-host-setup.md). Bootstrap handles the machine itself; the steps here need your sign-in, so they stay manual.
 
 ## 1. Check the bootstrap finished
 
@@ -41,7 +41,16 @@ Both credentials land in `/home/ubuntu`, on the data volume, so they survive sto
 
 ## 4. T3 Code
 
-Phase 3 adds the T3 Code install and T3 Connect enrollment (`t3 up --connect --no-lan --headless`). See spec section 5.2.
+Phase 3 will script this. Until then, as `ubuntu` over Tailscale SSH:
+
+```bash
+curl -fsSL https://t3.codes/install.sh | sh     # installs t3 in ~/.local/bin, on the data volume
+t3 up --connect --no-lan --headless              # T3 Connect + background service; open the printed URL and code
+t3 service protect                               # keeps agents from starving the server of memory; asks for sudo
+t3 status
+```
+
+Then turn on "Require approval for new devices" and approve each phone or computer with `t3 auth connect-device approve <code>`. Sign in to T3 on those devices with the same account; the workstation shows up as an environment, as in [Option A step 5](local-host-setup.md#step-5-a-second-computer). Spec section 5.2 has the reasons for each flag.
 
 ## Updating the scripts later
 

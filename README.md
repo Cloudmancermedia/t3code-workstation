@@ -1,10 +1,22 @@
 # t3code-workstation
 
-A persistent cloud workstation on EC2 for running T3 Code, reached through T3 Connect and Tailscale SSH. Built with the AWS CDK in TypeScript. The full design is in [docs/t3-cloud-workstation-spec.md](docs/t3-cloud-workstation-spec.md).
+Two ways to keep [T3 Code](https://github.com/pingdotgg/t3code) running on one machine and drive it from your phone or another computer through T3 Connect. Code, credentials, and agent runs live on the host; the other devices are remotes.
 
-## Status
+| | Option A: a Mac you own | Option B: a cloud workstation |
+|---|---|---|
+| Host | A Mac running T3 as a background service | An EC2 instance (`t4g.large`, Ubuntu ARM64) built with the AWS CDK |
+| Cost | $0 | About $40/month on a schedule; about $7/month while stopped (spec section 9, unverified rates) |
+| Available when | The Mac is awake, logged in, and online | The instance is running: on demand, stopped nightly |
+| Setup | [docs/local-host-setup.md](docs/local-host-setup.md) | Deploy this repo, then [docs/cloud-setup.md](docs/cloud-setup.md) |
+| Status | In use, tested 2026-12-04 | Built and tested, not deployed |
 
-Parked, not deployed. Phase 1 (infrastructure) and Phase 2 (bootstrap scripts) are written and tested; Phase 3 was never started. See the note at the top of the [spec](docs/t3-cloud-workstation-spec.md) for why. The setup that replaced it is [docs/work-mac-setup.md](docs/work-mac-setup.md). If it's revived, follow [docs/setup.md](docs/setup.md) after deploy.
+Pick A when you already have a Mac that can stay plugged in with the lid open. Pick B when you don't, or when the host shouldn't depend on a laptop being home and awake.
+
+The rest of this README covers Option B. The full design is in [docs/t3-cloud-workstation-spec.md](docs/t3-cloud-workstation-spec.md).
+
+## Option B status
+
+Phase 1 (infrastructure) and Phase 2 (first-boot bootstrap) are written and tested. Phase 3 (installing T3 Code and T3 Connect on the instance) isn't built yet; until it is, [docs/cloud-setup.md](docs/cloud-setup.md) step 4 is manual.
 
 ## Layout
 
@@ -39,7 +51,7 @@ pnpm cdk synth --profile blk
 pnpm cdk diff --profile blk
 ```
 
-Changing anything in `scripts/` restarts the instance on the next deploy; see [docs/setup.md](docs/setup.md#updating-the-scripts-later).
+Changing anything in `scripts/` restarts the instance on the next deploy; see [docs/cloud-setup.md](docs/cloud-setup.md#updating-the-scripts-later).
 
 `cdk.context.json` pins the Ubuntu AMI. Delete its `ssm:` entry and synth again only when you mean to move to a new AMI, which replaces the instance (see spec section 3.1).
 
