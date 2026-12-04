@@ -44,13 +44,24 @@ Both credentials land in `/home/ubuntu`, on the data volume, so they survive sto
 Phase 3 will script this. Until then, as `ubuntu` over Tailscale SSH:
 
 ```bash
-curl -fsSL https://t3.codes/install.sh | sh     # installs t3 in ~/.local/bin, on the data volume
+curl -fsSL https://t3.codes/install.sh | sh     # installs t3 under your home directory, on the data volume
 t3 up --connect --no-lan --headless              # T3 Connect + background service; open the printed URL and code
 t3 service protect                               # keeps agents from starving the server of memory; asks for sudo
 t3 status
 ```
 
 Then turn on "Require approval for new devices" and approve each phone or computer with `t3 auth connect-device approve <code>`. Sign in to T3 on those devices with the same account; the workstation shows up as an environment, as in [Option A step 5](local-host-setup.md#step-5-a-second-computer). Spec section 5.2 has the reasons for each flag.
+
+## 5. Where projects go, and the idle stop
+
+Clone projects into `~/projects/<name>`. The instance stops itself after 45 minutes with no sign of use, and it only checks T3 threads in projects under `~/projects`; spec section 4.5 lists every signal it watches. Before leaving a long agent run that might stop to ask for approval, hold the shutdown from your phone (`POST ?action=hold&hours=N` on the power controller).
+
+To watch the idle check:
+
+```bash
+systemctl list-timers workstation-idle-shutdown.timer
+journalctl -u workstation-idle-shutdown.service -n 20
+```
 
 ## Updating the scripts later
 

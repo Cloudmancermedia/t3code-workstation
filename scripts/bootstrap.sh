@@ -5,6 +5,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export VOLUME_ID="${VOLUME_ID:?VOLUME_ID is required}"
+export IDLE_MINUTES="${IDLE_MINUTES:?IDLE_MINUTES is required}"
+export HOLD_TAG_KEY="${HOLD_TAG_KEY:?HOLD_TAG_KEY is required}"
 export DEBIAN_FRONTEND=noninteractive
 
 log() { echo "[bootstrap] $*"; }
@@ -21,6 +23,9 @@ bash "$HERE/configure-tailscale.sh"
 # T3 Code's background service is a systemd user service; lingering starts it at boot.
 # The linger flag lives on the root disk, so set it on every new instance.
 loginctl enable-linger ubuntu
+
+log "installing the idle shutdown (${IDLE_MINUTES} minutes; 0 means off)"
+bash "$HERE/install-idle-shutdown.sh"
 
 log "installing user tools"
 sudo -u ubuntu -H bash "$HERE/install-user-tools.sh"

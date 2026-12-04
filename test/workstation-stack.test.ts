@@ -125,6 +125,12 @@ describe('bootstrap', () => {
     expect(ud).toMatch(/"Ref":"StorageDataVolume[A-Z0-9]+"/);
   });
 
+  test('user data passes the idle shutdown settings to bootstrap', () => {
+    const ud = userData();
+    expect(ud).toContain(`IDLE_MINUTES=${workstationConfig.idleMinutes}`);
+    expect(ud).toContain(`HOLD_TAG_KEY=${HOLD_TAG_KEY}`);
+  });
+
   test('user data logs to a file and stops on the first error', () => {
     const ud = userData();
     expect(ud).toContain('set -euo pipefail');

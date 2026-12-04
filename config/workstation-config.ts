@@ -29,6 +29,11 @@ export interface WorkstationConfig {
   };
   /** Longest shutdown hold the power controller accepts, in hours. */
   maxHoldHours: number;
+  /**
+   * Minutes with no sign of use before the instance stops itself (scripts/idle-shutdown.sh).
+   * 0 turns it off and leaves only the nightly stop.
+   */
+  idleMinutes: number;
 }
 
 export const workstationConfig: WorkstationConfig = {
@@ -45,6 +50,7 @@ export const workstationConfig: WorkstationConfig = {
   backup: { cronUtc: 'cron(30 9 * * ? *)', retentionDays: 7 },
   budget: { monthlyLimitUsd: 40, actualAlertPercents: [50, 80, 100] },
   maxHoldHours: 72,
+  idleMinutes: 45,
 };
 
 /** Tag the scheduled stop reads to decide whether to skip. Value: ISO-8601 UTC timestamp. */

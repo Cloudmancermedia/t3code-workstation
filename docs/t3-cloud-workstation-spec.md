@@ -271,11 +271,33 @@ Implement an optional shutdown override to avoid interrupting long-running build
 Override mechanism (Q3):
 
 - `POST ?action=hold&hours=N` writes a `workstation:shutdown-hold-until` tag (ISO-8601 UTC) on the instance.
-- The scheduled stop reads the tag and skips the stop while the hold is in the future.
+- The scheduled stop and the idle stop (4.5) both read the tag and skip the stop while the hold is in the future.
 - A manual `POST ?action=stop` ignores the hold.
 - A hold expires on its own; no cleanup job is needed. `status` reports any active hold.
 
 The scheduler invokes the Lambda directly with `{ "action": "stop" }`. Function URL events always carry `requestContext.http`, so the handler treats an event without it as the trusted scheduler path and applies the hold check there. Only principals with `lambda:InvokeFunction`, which means the scheduler role, can produce that event shape.
+
+### 4.5 Idle stop
+
+The nightly stop alone leaves the instance running all evening after a short session. The instance also stops itself after 45 minutes with no sign of use (`idleMinutes` in config; 0 turns it off).
+
+A systemd timer runs `scripts/idle-shutdown.sh` as root every 5 minutes. Each run asks whether anything counts as use:
+
+| Signal | How it's read |
+|---|---|
+| A T3 thread is running, has pending background tasks, or was updated inside the window | `t3 thread list --json --project <dir>` as `ubuntu`, for each directory under `~/projects` |
+| Someone is logged in | `loginctl list-sessions`, plus any `ssm-session-worker` process for Session Manager |
+| The machine is busy | 5-minute load average at or above 0.5 |
+| A shutdown hold is active | The hold tag, read from instance metadata (instance metadata tags are enabled), so the instance role needs no EC2 permissions |
+
+Any signal resets the idle clock. Once the clock is older than the window, the script runs `systemctl poweroff`; the instance's shutdown behaviour is `stop`, so both volumes stay. The clock lives in `/run`, which starts empty on every boot, so a fresh start always gets the full window.
+
+Trade-offs:
+
+- Projects outside `~/projects` are invisible to the T3 check. Keep projects there, or rely on the other signals.
+- An agent waiting for approval stops updating its thread. After 45 minutes it looks idle, and the instance stops. Its state is on the data volume, so the thread resumes after a start. Use `hold` before walking away from a long run that might ask for approval.
+- Whether a Tailscale SSH session registers with logind is not yet verified; check it in the Phase 4 validation. Until then, a load average or a T3 thread covers most SSH use.
+- A failed T3 query counts as no activity, so a broken T3 server can't keep the instance running forever.
 
 ## 5. Software and OS environment
 
@@ -420,38 +442,49 @@ ARM64 Linux shares an instruction-set architecture with Apple Silicon, but macOS
 
 ## 9. Estimated monthly costs
 
-Assumptions: `us-east-1`, 730 average hours per month, 15 active hours per day in the scheduled example, 80 GB total gp3 storage, one Secrets Manager secret, and the original specification's supplied pricing. These are estimates, not newly verified AWS quotes.
+Target: $30–50/month in normal use, and as little as possible while nobody is using it. The idle stop (4.5) is what makes this work: without it, a nightly stop alone leaves the instance running from whenever it was started until 01:30.
 
-| Resource | Unit rate | 24/7 | 15 hours/day |
-|---|---:|---:|---:|
-| EC2 t4g.large | $0.0672/hour | $49.06 | $30.66 |
-| Public IPv4 | $0.005/hour | $3.65 | $2.28 |
-| EBS gp3 (80 GB) | $0.08/GB-month | $6.40 | $6.40 |
-| Secrets Manager | $0.40/secret-month | $0.40 | $0.40 |
-| Lambda and Scheduler | Assumed within free usage | ~$0.00 | ~$0.00 |
-| Tailscale | Assumed eligible personal plan | $0.00 | $0.00 |
-| **Total** | | **$59.51** | **$39.74** |
+Assumptions: `us-east-1` on-demand prices as listed below (not re-quoted from AWS for this revision), 365/12 days per month, 20 GB root plus 40 GB data gp3, one Secrets Manager secret, and about 15 GB of snapshot data. Every scenario that uses the idle stop adds 0.8 hours a day for the 45-minute idle window plus up to 5 minutes for the timer.
 
-### Instance size comparison
+| Resource | Unit rate |
+|---|---:|
+| EC2 t4g.large | $0.0672/hour running |
+| Public IPv4 | $0.005/hour running |
+| EBS gp3 | $0.08/GB-month, running or stopped |
+| EBS snapshots | $0.05/GB-month of stored data |
+| Secrets Manager | $0.40/secret-month |
+| Lambda, Scheduler, DLM | Within free usage at this volume |
 
-| Instance | 24/7 | 15 hours/day |
-|---|---:|---:|
-| t4g.large | $59.51 | $39.74 |
-| t4g.xlarge | $108.56 | $70.40 |
+Fixed cost while stopped: **about $5.95/month** (60 GB of gp3 at $4.80, the secret at $0.40, snapshots at about $0.75).
 
-Estimated fixed cost when completely stopped: **$6.80/month**, consisting of 80 GB of provisioned EBS storage and one secret. Snapshot storage, API requests, additional monitoring, network transfer, excess CPU credits (see section 8), and taxes are excluded. An automatically assigned public IPv4 address is released when the instance stops; a separately allocated Elastic IP may continue to incur charges.
+| Usage | Running hours/month | EC2 | IPv4 | **Total** |
+|---|---:|---:|---:|---:|
+| Light: 3 hours of use a day | 116 | $7.77 | $0.58 | **$14.30** |
+| Workday: 8 hours a day | 268 | $17.99 | $1.34 | **$25.28** |
+| Heavy: 14 hours a day, agents working long runs | 450 | $30.25 | $2.25 | **$38.45** |
+| Nightly stop only, started at 9 AM (the old design) | 502 | $33.73 | $2.51 | **$42.19** |
+| 24/7, holds every night | 730 | $49.06 | $3.65 | **$58.66** |
+
+Excluded: excess CPU credit charges in Unlimited mode (section 8), data transfer, and taxes. An automatically assigned public IPv4 address is released when the instance stops; an Elastic IP would keep billing.
 
 Cost formula:
 
 ```text
 Monthly runtime hours = average daily runtime × 365 / 12
-Compute cost = monthly runtime hours × instance hourly rate
-IPv4 cost = monthly runtime hours × 0.005
-EBS cost = provisioned GB × 0.08
-Estimated total = compute + IPv4 + EBS + 0.40
+Total = runtime hours × (0.0672 + 0.005) + provisioned GB × 0.08 + snapshot GB × 0.05 + 0.40
 ```
 
-A nightly stop alone does not imply 15 active hours per day. Actual runtime depends on when the instance is started and stopped. Configure an AWS Budgets limit of $40/month with email alerts at 50%, 80%, and 100% of actual spend and at 100% forecast, noting that a budget alert is not a hard spending cap.
+The budget is $40/month, with email alerts at 50%, 80%, and 100% of actual spend and at 100% of forecast. A budget alert is not a spending cap; the idle stop and the nightly stop are the controls.
+
+### Options considered and not taken
+
+| Option | Saving | Why not now |
+|---|---|---|
+| `t4g.medium` (4 GiB) | About half the EC2 line | Too little memory for Docker, a language server, and two agents at once; swap thrashing costs more time than it saves |
+| Spot | About 60% of the EC2 line | Interruptions kill running agents, and a persistent Spot request complicates the start/stop button |
+| No public IPv4 (IPv6 only, or NAT) | $0.005/hour | Tailscale, T3 Connect, and package mirrors need IPv4 egress; a NAT gateway costs far more |
+| Parameter Store instead of Secrets Manager | $0.40/month | CloudFormation can't create a SecureString parameter, so the token would have to be made by hand outside the stack |
+| A different provider (Hetzner, a home server) | Varies | Option A already covers the no-cloud case |
 
 ## 10. Proposed CDK repository structure
 

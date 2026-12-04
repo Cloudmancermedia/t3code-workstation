@@ -18,7 +18,7 @@ import {
 } from 'aws-cdk-lib/aws-ec2';
 import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { Asset } from 'aws-cdk-lib/aws-s3-assets';
-import { WorkstationConfig } from '../../config/workstation-config';
+import { HOLD_TAG_KEY, WorkstationConfig } from '../../config/workstation-config';
 
 export interface WorkstationProps {
   config: WorkstationConfig;
@@ -70,7 +70,7 @@ export class Workstation extends Construct {
       `aws s3 cp --region ${region} s3://${scripts.s3BucketName}/${scripts.s3ObjectKey} /tmp/workstation-scripts.zip`,
       'rm -rf /opt/workstation && mkdir -p /opt/workstation',
       'unzip -q /tmp/workstation-scripts.zip -d /opt/workstation',
-      `VOLUME_ID=${props.dataVolumeId} bash /opt/workstation/bootstrap.sh`,
+      `VOLUME_ID=${props.dataVolumeId} IDLE_MINUTES=${config.idleMinutes} HOLD_TAG_KEY=${HOLD_TAG_KEY} bash /opt/workstation/bootstrap.sh`,
     );
 
     this.instance = new Instance(this, 'Instance', {

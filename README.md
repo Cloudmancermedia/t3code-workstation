@@ -5,8 +5,8 @@ Two ways to keep [T3 Code](https://github.com/pingdotgg/t3code) running on one m
 | | Option A: a Mac you own | Option B: a cloud workstation |
 |---|---|---|
 | Host | A Mac running T3 as a background service | An EC2 instance (`t4g.large`, Ubuntu ARM64) built with the AWS CDK |
-| Cost | $0 | About $40/month on a schedule; about $7/month while stopped (spec section 9, unverified rates) |
-| Available when | The Mac is awake, logged in, and online | The instance is running: on demand, stopped nightly |
+| Cost | $0 | About $14–38/month depending on use; about $6/month while stopped (spec section 9, unverified rates) |
+| Available when | The Mac is awake, logged in, and online | The instance is running: started on demand, stopped after 45 idle minutes and at 01:30 |
 | Setup | [docs/local-host-setup.md](docs/local-host-setup.md) | Deploy this repo, then [docs/cloud-setup.md](docs/cloud-setup.md) |
 | Status | In use, tested 2026-12-04 | Built and tested, not deployed |
 
@@ -27,8 +27,8 @@ Phase 1 (infrastructure) and Phase 2 (first-boot bootstrap) are written and test
 | `lib/workstation-stack.ts` | The stack: wires the constructs, budget, and outputs |
 | `lib/constructs/` | `workstation` (VPC, security group, instance), `persistent-storage` (data volume), `power-controller` (Lambda, Function URL, nightly schedule), `backup-policy` (DLM snapshots) |
 | `lambda/power-controller/handler.ts` | Start, stop, status, and shutdown hold |
-| `scripts/` | First-boot bootstrap: `mount-storage.sh` (data volume at `/home/ubuntu`), `install-system.sh` (swap, packages, gh, Docker, AWS CLI, SSM Agent), `configure-tailscale.sh`, `install-user-tools.sh` (nvm/Node, pnpm, CDK, uv, Claude Code) |
-| `test/` | CDK assertion tests, handler unit tests, mount script tests (stubbed disk commands), shellcheck |
+| `scripts/` | First-boot bootstrap: `mount-storage.sh` (data volume at `/home/ubuntu`), `install-system.sh` (swap, packages, gh, Docker, AWS CLI, SSM Agent), `configure-tailscale.sh`, `install-user-tools.sh` (nvm/Node, pnpm, CDK, uv, Claude Code), `idle-shutdown.sh` and `install-idle-shutdown.sh` (stop after 45 idle minutes) |
+| `test/` | CDK assertion tests, handler unit tests, mount and idle-shutdown script tests (stubbed commands), shellcheck |
 
 ## Prerequisites
 
@@ -74,6 +74,6 @@ aws secretsmanager get-secret-value --secret-id <TokenSecretName> --query Secret
 | `POST ?action=start` | Start the instance; 409 while it is still stopping |
 | `POST ?action=stop` | Stop the instance (ignores any hold); 409 while it is still starting |
 | `GET ?action=status` | Instance state and any active hold |
-| `POST ?action=hold&hours=N` | Skip the 01:30 shutdown for N hours (0 clears, max 72) |
+| `POST ?action=hold&hours=N` | Skip the 01:30 stop and the idle stop for N hours (0 clears, max 72) |
 
 Every request needs `Authorization: Bearer <token>`.
