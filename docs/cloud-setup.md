@@ -28,6 +28,8 @@ sudo tailscale up --ssh
 
 Open the printed link and sign in. After this, `ssh ubuntu@<hostname>` works from any device on your tailnet, and you no longer need Session Manager.
 
+Tailscale node keys expire after 180 days by default, and an expired key drops the instance off your tailnet. In the Tailscale admin console, open the machine's menu and choose **Disable key expiry** ([Tailscale docs](https://tailscale.com/kb/1028/key-expiry)). Session Manager still works if you forget.
+
 ## 3. Sign in to GitHub and Claude Code
 
 As `ubuntu` (over Tailscale SSH, or `sudo -iu ubuntu` in a Session Manager shell):
@@ -41,14 +43,16 @@ Both credentials land in `/home/ubuntu`, on the data volume, so they survive sto
 
 ## 4. T3 Code
 
-Phase 3 will script this. Until then, as `ubuntu` over Tailscale SSH:
+Bootstrap installs the `t3` binary. Enrolling needs your T3 sign-in, so it stays manual. As `ubuntu` over Tailscale SSH:
 
 ```bash
-curl -fsSL https://t3.codes/install.sh | sh     # installs t3 under your home directory, on the data volume
+command -v t3 || export PATH="$HOME/.t3/bin:$PATH"   # if a new shell doesn't find it yet
 t3 up --connect --no-lan --headless              # T3 Connect + background service; open the printed URL and code
 t3 service protect                               # keeps agents from starving the server of memory; asks for sudo
 t3 status
 ```
+
+The background service keeps the `PATH` of the shell that installed it. Bootstrap links `node`, `npm`, `npx`, `corepack`, and `pnpm` into `~/.local/bin`, which stays valid across Node upgrades; check with `systemctl --user cat` on the T3 unit that `~/.local/bin` is in its `PATH`.
 
 Then turn on "Require approval for new devices" and approve each phone or computer with `t3 auth connect-device approve <code>`. Sign in to T3 on those devices with the same account; the workstation shows up as an environment, as in [Option A step 5](local-host-setup.md#step-5-a-second-computer). Spec section 5.2 has the reasons for each flag.
 

@@ -7,7 +7,7 @@ Availability Zone: `us-east-1a`
 Deployment profile: any profile for the target account, set with `AWS_PROFILE`  
 Schedule timezone: `America/Denver`
 
-> **Status: built, not deployed (December 2026).** Phases 1 and 2 are built and tested; Phase 3 isn't started. This is Option B in the [README](../README.md). Option A, a Mac kept awake running T3 as a background service, covers the same use for $0/month when such a Mac is available: [local-host-setup.md](local-host-setup.md).
+> **Status: built, not deployed (December 2026).** Phases 1–3 are built and pass their tests and `cdk synth`; T3 Connect enrollment stays a manual step. Phase 4, validation on a deployed instance, is next. This is Option B in the [README](../README.md). Option A, a Mac kept awake running T3 as a background service, covers the same use for $0/month when such a Mac is available: [local-host-setup.md](local-host-setup.md).
 
 Design decisions made during review are collected in [section 15](#15-decisions). Guiding rule: build the smallest thing that gives a reliable, persistent workstation; skip features that don't change the daily experience.
 
@@ -327,7 +327,7 @@ Sources: the T3 Code user docs (`docs/user/install.md`, `remote-access.md`, `bac
 
 **Commands**
 
-- Install: `curl -fsSL https://t3.codes/install.sh | sh` puts the launcher in `~/.local/bin/t3`, which is on the data volume. `T3CODE_VERSION=<version>` pins a release.
+- Install: `curl -fsSL https://t3.codes/install.sh | sh`. The T3 docs say it puts the launcher in `~/.local/bin/t3`; on the MacBook, `t3` 0.1.13 runs from `~/.t3/bin/t3`. Both are on the data volume. `install-user-tools.sh` runs the installer once, and `idle-shutdown.sh` looks in both places. `T3CODE_VERSION=<version>` pins a release.
 - `t3 up` sets up remote access **and** installs the background service. Flags: `--connect` / `--no-connect` (T3 Connect), `--lan` / `--no-lan` (LAN and tailnet access protected only by a pairing code), `--yes` (no questions; "a new machine gets T3 Connect"), and `--headless` (sign in with a URL and code on any device, automatic over SSH).
 - `t3 service install | restart | uninstall | status` manages the background service directly. On Linux it is a systemd user service, which requires lingering. Never run it as root.
 - `t3 service protect` protects the T3 Code server from agents under memory pressure (Linux with systemd; asks for sudo). Run it: an 8 GiB instance running several agents can hit memory pressure.
@@ -505,11 +505,20 @@ t3-cloud-workstation/
 ├── scripts/
 │   ├── bootstrap.sh
 │   ├── mount-storage.sh
-│   └── configure-tailscale.sh
+│   ├── install-system.sh
+│   ├── configure-tailscale.sh
+│   ├── install-user-tools.sh
+│   ├── idle-shutdown.sh
+│   └── install-idle-shutdown.sh
 ├── config/
 │   └── workstation-config.ts
 ├── test/
-│   └── workstation-stack.test.ts
+│   ├── workstation-stack.test.ts
+│   ├── power-controller-handler.test.ts
+│   ├── mount-storage.test.ts
+│   ├── idle-shutdown.test.ts
+│   ├── install-idle-shutdown.test.ts
+│   └── scripts-lint.test.ts
 ├── docs/
 │   ├── cloud-setup.md
 │   ├── ios-shortcuts.md
@@ -585,24 +594,27 @@ budget:
 
 ## 13. Implementation checklist
 
-- [ ] Scaffold the TypeScript CDK repository and initialize Git.
-- [ ] Configure the target AWS account, region, and Availability Zone.
-- [ ] Resolve and pin the Ubuntu ARM64 AMI.
-- [ ] Define the dedicated VPC, public subnet, outbound-only security group, and SSM instance role.
-- [ ] Provision the instance, encrypted root disk, and independently retained data volume.
-- [ ] Implement safe first-time data volume initialization and repeatable mounting.
-- [ ] Implement the TypeScript Lambda power controller, secret, IAM policies, and Function URL.
-- [ ] Implement timezone-aware EventBridge Scheduler shutdown and an override mechanism.
-- [ ] Configure daily snapshot retention and the budget alert.
-- [ ] Implement idempotent OS bootstrap, toolchain installation, and T3 Code service configuration.
-- [ ] Add CDK assertion tests for network isolation, IAM scope, encryption, retention, and scheduling.
-- [ ] Run `cdk synth` and review `cdk diff` before deploying.
+- [x] Scaffold the TypeScript CDK repository and initialize Git.
+- [x] Configure the target region and Availability Zone (the account comes from `AWS_PROFILE`).
+- [x] Resolve and pin the Ubuntu ARM64 AMI.
+- [x] Define the dedicated VPC, public subnet, outbound-only security group, and SSM instance role.
+- [x] Provision the instance, encrypted root disk, and independently retained data volume.
+- [x] Implement safe first-time data volume initialization and repeatable mounting.
+- [x] Implement the TypeScript Lambda power controller, secret, IAM policies, and Function URL.
+- [x] Implement timezone-aware EventBridge Scheduler shutdown and an override mechanism.
+- [x] Implement the idle stop (4.5).
+- [x] Configure daily snapshot retention and the budget alerts.
+- [x] Implement idempotent OS bootstrap and toolchain installation, including the `t3` binary. T3 Connect enrollment stays manual (`docs/cloud-setup.md` step 4).
+- [x] Add CDK assertion tests for network isolation, IAM scope, encryption, retention, and scheduling.
+- [x] Write `docs/disaster-recovery.md` and `docs/ios-shortcuts.md`.
+- [x] Run `cdk synth`. Review `cdk diff` against the target account before deploying.
 - [ ] Deploy the stack and verify initial access via SSM Session Manager.
 - [ ] Enroll Tailscale, configure private access policies, and authenticate GitHub and Claude Code.
 - [ ] Verify current T3 Code pairing and mobile access procedures.
 - [ ] Configure phone shortcuts for start, stop, and status.
 - [ ] Test persistence across stop/start cycles and confirm no inbound ports are open.
 - [ ] Test instance replacement, snapshot restoration, and shutdown override behavior.
+- [ ] Verify each idle-stop signal on the instance, including whether a Tailscale SSH session shows in `loginctl`.
 - [ ] Measure startup time and watch real-world costs.
 
 ## 14. Remaining implementation risks and validation
@@ -611,14 +623,15 @@ budget:
 2. The EC2 instance and data volume must reside in the same Availability Zone (`us-east-1a`).
 3. Tailscale machine identity needs a deliberate re-enrollment process on replacement (5.1).
 4. T3 Code commands and state locations are confirmed from the docs and a MacBook install (5.2). The Linux systemd unit, `t3 service protect`, and T3 Connect reconnecting after replacement still need testing on the instance.
-5. Nightly shutdown can interrupt active coding agents. Normal EC2 stop/start does not preserve RAM or running processes.
+5. The nightly stop can interrupt active coding agents, and the idle stop can stop an agent that has been waiting for approval for 45 minutes. Normal EC2 stop/start does not preserve RAM or running processes; thread state on the data volume survives.
 6. Application readiness and disaster recovery durations are not guaranteed; the original 30-second startup and two-minute recovery estimates need measurement.
 7. Agent access to credentials, public Function URL invocation abuse, and backup access controls need to be considered before production use.
-8. The supplied cost assumptions must be checked against current AWS pricing before deployment.
+8. The cost rates in section 9 were not re-quoted from AWS in the 2026-12-04 revision; check them against current pricing before deployment.
+9. The idle stop trusts `t3 thread list --json` fields (`status`, `pendingBackgroundTasks`, `updatedAt`) seen in T3 0.1.13. A T3 update that renames them makes the T3 signal go quiet, and the instance then stops on the other signals alone.
 
 ## 15. Decisions
 
-All resolved 2026-12-02 and 2026-12-03. The rest of the spec reflects these answers.
+All resolved between 2026-12-02 and 2026-12-04. The rest of the spec reflects these answers.
 
 | # | Question | Recommendation | Why | Affects |
 |---|---|---|---|---|
@@ -627,6 +640,7 @@ All resolved 2026-12-02 and 2026-12-03. The rest of the spec reflects these answ
 | Q3 | What is the shutdown override mechanism? | **Resolved:** `POST ?action=hold&hours=N` writes a hold-until tag the scheduled stop respects | One extra Lambda action and two IAM actions; no new resources; expires on its own so a forgotten hold can't run up costs | 4.1, 4.3, 4.4 |
 | Q4 | Which T4g CPU credit mode: Unlimited or Standard? | **Resolved:** Unlimited (the default), no dedicated alarm | Zero configuration; the budget alert already catches extra charges | 8, 9 |
 | Q5 | Should the power controller confirm T3 Code readiness? | **Resolved:** no; `status` reports EC2 state, and the T3 Code app shows when the workstation is online | The T3 app already answers the question | 4.1, 11 |
+| Q6 | How does the design meet a $30–50/month target without paying for idle time? | **Resolved 2026-12-04:** an on-instance idle stop after 45 minutes, smaller volumes (20 + 40 GB), 7-day snapshots, and a $40 budget with early alerts. Stay on on-demand `t4g.large`. | The nightly-only design billed every evening after a short session. Spot and smaller instances were weighed and rejected (section 9). | 3.1, 4.5, 7, 9 |
 
 Settled during the 2026-12-02 review:
 

@@ -16,7 +16,7 @@ The rest of this README covers Option B. The full design is in [docs/t3-cloud-wo
 
 ## Option B status
 
-Phase 1 (infrastructure) and Phase 2 (first-boot bootstrap) are written and tested. Phase 3 (installing T3 Code and T3 Connect on the instance) isn't built yet; until it is, [docs/cloud-setup.md](docs/cloud-setup.md) step 4 is manual.
+Phase 1 (infrastructure), Phase 2 (first-boot bootstrap and the idle stop), and Phase 3 (the `t3` binary on the instance) are written and tested. Signing the instance in to T3 Connect needs a person, so [docs/cloud-setup.md](docs/cloud-setup.md) step 4 stays manual. Phase 4 is deploying and checking it all on a real instance. After deploy: [docs/ios-shortcuts.md](docs/ios-shortcuts.md) for the phone buttons, [docs/disaster-recovery.md](docs/disaster-recovery.md) when something breaks.
 
 ## Layout
 
