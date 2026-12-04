@@ -1,0 +1,78 @@
+# First deploy log
+
+What happened the first time Option B went from code to a running workstation, on 2026-12-04 (times in UTC). It keeps the errors verbatim and lists what is still unconfirmed. The clean walkthrough is [cloud-setup.md](cloud-setup.md).
+
+Account details are left out: this repo is public.
+
+## Timeline
+
+| Time | Step | Result |
+|---|---|---|
+| 21:52 | `cdk deploy` (first) | Stack created in about 4 minutes; 31 resources |
+| 21:55 | First boot | Bootstrap stopped at the data volume: refused to format it (issue 1) |
+| 22:21 | `cdk deploy` with the fix | Instance restarted, not replaced; about 1 minute |
+| 22:23–22:25 | Bootstrap, re-run over Run Command | Finished: volume formatted and mounted, Tailscale, Docker, Node, Claude Code, t3, and the idle timer installed |
+| ~22:30 | `sudo tailscale up --ssh` in a browser Session Manager shell | Enrolled with the login link; no auth key |
+| ~22:35 | `t3 up --connect --no-lan --headless` | Signed in; reachability check failed on stale DNS (issue 2) |
+| ~22:40 | `t3 service protect` | Applied, with tailscaled and ssh protected |
+| ~22:44 | `t3 connect status` | `✓ Other devices can reach this machine · Tunnel connected · 4 connections · QUIC` |
+| ~22:45 | Phone and Mac | Workstation visible; had to tap Add/Enable on each device before it was usable |
+
+## Issue 1: bootstrap refused to format the new data volume (fixed)
+
+```text
+[bootstrap] mounting the data volume
+[mount-storage] blkid found nothing on /dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_vol<id>, but it is not blank; refusing to format
+```
+
+**Cause.** `scripts/mount-storage.sh` only formatted the volume if `blkid` found nothing *and* the first MiB read as zeros. The zero check was wrong. The volume was brand new (no snapshot) and encrypted, and every 4 KiB block after the first read as random bytes:
+
+```text
+cmp: /dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_vol<id> /dev/zero differ: byte 4097, line 1
+0000000 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+*
+0004096 85 59 c6 a4 2e 82 37 f1 cf a2 40 13 46 53 2b 7f
+262143 nonzero 4K blocks in first 1GiB
+```
+
+No logs showed anything writing to the disk. AWS documents this: before first use, EBS blocks "are zeroed or contain cryptographically pseudorandom data" ([EBS data protection](https://docs.aws.amazon.com/ebs/latest/userguide/data-protection.html)).
+
+**Fix.** Commit `56e13f9` dropped the zero check. `blkid -p` finding no filesystem, partition table, or RAID/LUKS signature is the test again, and a new test covers a volume of pseudorandom bytes. The check did its job in one sense: it refused to format data it couldn't name, and nothing was lost.
+
+**Getting the fix onto the instance.** `cdk deploy` published the new scripts and restarted the instance. A restart doesn't re-run user data, and `workstation-bootstrap` is installed at the end of bootstrap, so it didn't exist yet. The user data was re-run through Run Command instead (the command is in [cloud-setup.md step 3](cloud-setup.md#step-3-check-that-bootstrap-finished)).
+
+## Issue 2: T3 Connect "NOT reachable" right after sign-in (cleared on its own)
+
+```text
+✓ Signed in to T3 Connect as <your T3 account>
+Service installed · t3@0.1.13
+Log: /home/ubuntu/.t3/userdata/logs/boot-service.log
+Checking T3 Connect...
+✕ T3 Connect is NOT reachable from other devices
+  The T3 Connect address resolves in public DNS, but this network's DNS still has an old cached answer that it does not exist.
+  Fix: Wait. The cached answer usually clears within about 30 minutes.
+  More info: https://github.com/pingdotgg/t3code/blob/main/docs/user/t3-connect-troubleshooting.md#the-t3-connect-address-does-not-resolve-or-answer
+```
+
+**Cause, as T3 reports it.** The workstation's T3 Connect address was created moments before the check, and the VPC's DNS resolver had cached an earlier "does not exist" answer for it.
+
+**Status.** About 10 minutes later, `t3 connect status` passed, and the phone and Mac could reach the workstation.
+
+**Follow-up.** Run `t3 status` on the instance and confirm it no longer shows the ✕ block. Also watch whether the warning comes back after a stop and start, when the tunnel reconnects.
+
+## Answered by this deploy
+
+- **Where `t3` installs on Linux:** `~/.local/bin/t3`, not `~/.t3/bin` as on macOS. The idle check's fallback already handled both.
+- **Whether the T3 service has `~/.local/bin` on its `PATH`:** the server process doesn't (`/usr/local/sbin:/usr/local/bin:...:/snap/bin`), but the processes it starts do (`/home/ubuntu/.local/bin:/home/ubuntu/.nvm/versions/node/v26.14.0/bin:...`). The agent check below confirms it for agents.
+- **Whether a Session Manager shell counts as activity:** yes. The idle check logged `in use: login session` while a browser shell was open.
+- **CDK's "may be replaced" on a user-data change:** it was a restart. The instance ID and data volume stayed the same.
+
+## Still to confirm
+
+- [ ] An agent thread on the workstation finds `node`, `pnpm`, and `claude` ([cloud-setup.md step 9](cloud-setup.md#step-9-clone-a-project-and-run-an-agent)).
+- [ ] The idle stop actually stops the instance after 45 quiet minutes ([step 10](cloud-setup.md#step-10-watch-the-idle-stop)).
+- [ ] A Tailscale SSH login counts as activity (needs a device with Tailscale).
+- [ ] The T3 Connect DNS warning is gone from `t3 status`, and doesn't return after a stop and start (issue 2).
+- [ ] Whether AWS Budgets sends a confirmation email to the alert address.
+- [ ] The power controller from the phone: start, stop, status, hold ([ios-shortcuts.md](ios-shortcuts.md)).
+- [ ] Disaster recovery, never run ([disaster-recovery.md](disaster-recovery.md)).

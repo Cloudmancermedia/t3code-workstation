@@ -8,7 +8,7 @@ Two ways to keep [T3 Code](https://github.com/pingdotgg/t3code) running on one m
 | Cost | $0 | About $14–38/month depending on use; about $6/month while stopped (spec section 9, unverified rates) |
 | Available when | The Mac is awake, logged in, and online | The instance is running: started on demand, stopped after 45 idle minutes and at 01:30 |
 | Setup | [docs/local-host-setup.md](docs/local-host-setup.md) | Deploy this repo, then [docs/cloud-setup.md](docs/cloud-setup.md) |
-| Status | In use, tested 2026-12-04 | Built and tested, not deployed |
+| Status | In use, tested 2026-12-04 | First deployed 2026-12-04; validation in progress |
 
 Pick A when you already have a Mac that can stay plugged in with the lid open. Pick B when you don't, or when the host shouldn't depend on a laptop being home and awake.
 
@@ -16,7 +16,7 @@ The rest of this README covers Option B. The full design is in [docs/t3-cloud-wo
 
 ## Option B status
 
-Phase 1 (infrastructure), Phase 2 (first-boot bootstrap and the idle stop), and Phase 3 (the `t3` binary on the instance) are written and tested. Signing the instance in to T3 Connect needs a person, so [docs/cloud-setup.md](docs/cloud-setup.md) step 4 stays manual. Phase 4 is deploying and checking it all on a real instance. After deploy: [docs/ios-shortcuts.md](docs/ios-shortcuts.md) for the phone buttons, [docs/disaster-recovery.md](docs/disaster-recovery.md) when something breaks.
+Phase 1 (infrastructure), Phase 2 (first-boot bootstrap and the idle stop), and Phase 3 (the `t3` binary on the instance) are written and tested. Phase 4, deploying and checking it on a real instance, started on 2026-12-04: the stack is up, bootstrap, Tailscale, and T3 Connect work, and [docs/first-deploy-log.md](docs/first-deploy-log.md) lists what happened and what is still unconfirmed. Setup, step by step: [docs/cloud-setup.md](docs/cloud-setup.md). After that: [docs/ios-shortcuts.md](docs/ios-shortcuts.md) for the phone buttons, [docs/disaster-recovery.md](docs/disaster-recovery.md) when something breaks.
 
 ## Layout
 
