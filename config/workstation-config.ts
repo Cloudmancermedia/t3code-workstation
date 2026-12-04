@@ -3,6 +3,12 @@ export interface WorkstationConfig {
   availabilityZone: string;
   vpcCidr: string;
   instanceType: string;
+  /**
+   * Ubuntu 24.04 arm64 AMI, pinned so an AMI change is a deliberate edit (it replaces the
+   * instance). Current ID: `aws ssm get-parameter --region us-east-1 --name
+   * /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id`.
+   */
+  amiId: string;
   rootVolumeGb: number;
   dataVolumeGb: number;
   shutdown: {
@@ -30,6 +36,8 @@ export const workstationConfig: WorkstationConfig = {
   availabilityZone: 'us-east-1a',
   vpcCidr: '10.40.0.0/16',
   instanceType: 't4g.large',
+  // ubuntu-noble-24.04-arm64-server-20261203
+  amiId: 'ami-04766a25e3caffdc1',
   rootVolumeGb: 20,
   dataVolumeGb: 40,
   // 01:30 happens every night; 02:00 doesn't exist on the spring-forward night.

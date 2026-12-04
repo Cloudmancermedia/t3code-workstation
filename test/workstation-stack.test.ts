@@ -1,31 +1,31 @@
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
-import { WorkstationStack, UBUNTU_AMI_PARAMETER } from '../lib/workstation-stack';
+import { WorkstationStack } from '../lib/workstation-stack';
 import { BACKUP_TAG, HOLD_TAG_KEY, workstationConfig } from '../config/workstation-config';
 
 const ACCOUNT = '123456789012';
 const REGION = 'us-east-1';
 
+// No lookup context: the stack must synth without account lookups, so no
+// account-specific cdk.context.json is needed in this public repo.
 const TEST_CONTEXT = {
   // Skip esbuild bundling in unit tests; `cdk synth` still bundles.
   'aws:cdk:bundling-stacks': [],
-  [`availability-zones:account=${ACCOUNT}:region=${REGION}`]: ['us-east-1a', 'us-east-1b', 'us-east-1c'],
-  [`ssm:account=${ACCOUNT}:parameterName=${UBUNTU_AMI_PARAMETER}:region=${REGION}`]: 'ami-0123456789abcdef0',
 };
 
-function synth(): Template {
-  const app = new App({
-    context: TEST_CONTEXT,
-  });
-  const stack = new WorkstationStack(app, 'TestWorkstation', {
-    env: { account: ACCOUNT, region: REGION },
-    config: workstationConfig,
-    budgetEmail: 'budget@example.com',
-  });
-  return Template.fromStack(stack);
-}
+const app = new App({ context: TEST_CONTEXT });
+const stack = new WorkstationStack(app, 'TestWorkstation', {
+  env: { account: ACCOUNT, region: REGION },
+  config: workstationConfig,
+  budgetEmail: 'budget@example.com',
+});
+const template = Template.fromStack(stack);
 
-const template = synth();
+describe('synthesis', () => {
+  test('needs no context lookups', () => {
+    expect(app.synth().manifest.missing ?? []).toEqual([]);
+  });
+});
 
 /** Policy statements attached to the power controller's role. */
 function powerControllerStatements(): any[] {
@@ -61,7 +61,7 @@ describe('instance', () => {
       AvailabilityZone: 'us-east-1a',
       DisableApiTermination: true,
       CreditSpecification: { CPUCredits: 'unlimited' },
-      ImageId: 'ami-0123456789abcdef0',
+      ImageId: workstationConfig.amiId,
     });
   });
 

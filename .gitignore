@@ -6,3 +6,6 @@ cdk.out/
 .claude/worktrees/
 docs/superpowers/
 .env
+
+# Account-specific CDK lookup cache. The stack needs no lookups, so nothing should land here.
+cdk.context.json

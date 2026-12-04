@@ -1,5 +1,5 @@
 import { Construct } from 'constructs';
-import { CfnOutput, Stack, StackProps } from 'aws-cdk-lib';
+import { CfnOutput, Stack, StackProps, Validations } from 'aws-cdk-lib';
 import { CfnBudget } from 'aws-cdk-lib/aws-budgets';
 import { MachineImage } from 'aws-cdk-lib/aws-ec2';
 import { WorkstationConfig } from '../config/workstation-config';
@@ -8,21 +8,21 @@ import { PersistentStorage } from './constructs/persistent-storage';
 import { PowerController } from './constructs/power-controller';
 import { Workstation } from './constructs/workstation';
 
-export const UBUNTU_AMI_PARAMETER =
-  '/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id';
-
 export interface WorkstationStackProps extends StackProps {
   config: WorkstationConfig;
   budgetEmail: string;
 }
 
 export class WorkstationStack extends Stack {
+  private readonly pinnedAvailabilityZone: string;
+
   constructor(scope: Construct, id: string, props: WorkstationStackProps) {
     super(scope, id, { terminationProtection: true, ...props });
     const { config } = props;
+    this.pinnedAvailabilityZone = config.availabilityZone;
 
-    // Resolved once and cached in cdk.context.json, so AMI updates are deliberate.
-    const machineImage = MachineImage.fromSsmParameter(UBUNTU_AMI_PARAMETER, { cachedInContext: true });
+    // Pinned in config rather than looked up, so synth needs no account-specific context file.
+    const machineImage = MachineImage.genericLinux({ [config.region]: config.amiId });
 
     const storage = new PersistentStorage(this, 'Storage', { config });
     const workstation = new Workstation(this, 'Workstation', {
@@ -31,6 +31,10 @@ export class WorkstationStack extends Stack {
       dataVolumeId: storage.volume.volumeId,
     });
     storage.attachTo(workstation.instance);
+    Validations.of(workstation.instance).acknowledge({
+      id: 'CloudFormation-Validate::W9010',
+      reason: 'The AMI is pinned in config on purpose: changing it replaces the instance.',
+    });
     new BackupPolicy(this, 'Backup', { config });
     const power = new PowerController(this, 'PowerController', { config, instance: workstation.instance });
 
@@ -57,5 +61,13 @@ export class WorkstationStack extends Stack {
     new CfnOutput(this, 'DataVolumeId', { value: storage.volume.volumeId });
     new CfnOutput(this, 'PowerControllerUrl', { value: power.url });
     new CfnOutput(this, 'TokenSecretName', { value: power.tokenSecret.secretName });
+  }
+
+  /**
+   * The workstation lives in one configured AZ. Overriding this keeps the VPC's AZ check
+   * from looking up the account's zones, which would need an account-specific context file.
+   */
+  get availabilityZones(): string[] {
+    return [this.pinnedAvailabilityZone];
   }
 }
