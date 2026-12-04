@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Mounts the retained data volume at /home/ubuntu.
-# Formats the volume only when blkid finds nothing on it; never touches an existing filesystem.
+# Formats the volume only when blkid finds nothing on it and its first MiB is all zeros,
+# so it never touches an existing filesystem or data blkid doesn't recognise.
 # Safe to run on every boot and after instance replacement.
 set -euo pipefail
 
@@ -42,6 +43,11 @@ case "$probe" in
     log "existing filesystem found on $DEVICE; not formatting"
     ;;
   2)
+    # A new EBS volume reads as zeros. Anything else is data we can't name, so leave it alone.
+    if ! cmp -s -n 1048576 "$DEVICE" /dev/zero; then
+      log "blkid found nothing on $DEVICE, but it is not blank; refusing to format"
+      exit 1
+    fi
     log "no filesystem on $DEVICE; formatting and seeding from $MOUNT_POINT"
     mkfs.ext4 -L "$LABEL" "$DEVICE"
     seed="$(mktemp -d)"

@@ -42,10 +42,10 @@ export class WorkstationStack extends Stack {
         budgetLimit: { amount: config.budget.monthlyLimitUsd, unit: 'USD' },
       },
       notificationsWithSubscribers: [
-        {
-          notification: { notificationType: 'ACTUAL', comparisonOperator: 'GREATER_THAN', threshold: 100 },
+        ...config.budget.actualAlertPercents.map((threshold) => ({
+          notification: { notificationType: 'ACTUAL', comparisonOperator: 'GREATER_THAN', threshold },
           subscribers: [{ subscriptionType: 'EMAIL', address: props.budgetEmail }],
-        },
+        })),
         {
           notification: { notificationType: 'FORECASTED', comparisonOperator: 'GREATER_THAN', threshold: 100 },
           subscribers: [{ subscriptionType: 'EMAIL', address: props.budgetEmail }],

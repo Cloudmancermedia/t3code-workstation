@@ -34,7 +34,9 @@ interface Env {
   dropinDir: string;
 }
 
-function setup(opts: { deviceExists?: boolean; existingFs?: boolean; blkidError?: boolean } = {}): Env {
+function setup(
+  opts: { deviceExists?: boolean; existingFs?: boolean; blkidError?: boolean; nonZeroData?: boolean } = {},
+): Env {
   const dir = mkdtempSync(path.join(tmpdir(), 'mount-storage-'));
   const bin = path.join(dir, 'bin');
   const state = path.join(dir, 'state');
@@ -46,7 +48,12 @@ function setup(opts: { deviceExists?: boolean; existingFs?: boolean; blkidError?
     chmodSync(file, 0o755);
   }
   const device = path.join(dir, 'dev-vol0abc');
-  if (opts.deviceExists !== false) writeFileSync(device, '');
+  if (opts.deviceExists !== false) {
+    // A new EBS volume reads as zeros. nonZeroData models data blkid can't name (say, LUKS damage).
+    const bytes = Buffer.alloc(1024 * 1024);
+    if (opts.nonZeroData) bytes.write('not a filesystem blkid knows', 4096);
+    writeFileSync(device, bytes);
+  }
   if (opts.existingFs) writeFileSync(path.join(state, 'fs'), 'uuid-existing\n');
   if (opts.blkidError) writeFileSync(path.join(state, 'blkid-error'), '');
   const home = path.join(dir, 'home-ubuntu');
@@ -145,6 +152,14 @@ describe('mount-storage.sh', () => {
     const res = run(env);
     expect(res.status).not.toBe(0);
     expect(calls(env)).not.toMatch(/mkfs/);
+  });
+
+  test('refuses to format a volume whose first MiB holds data, even when blkid finds nothing', () => {
+    const env = setup({ nonZeroData: true });
+    const res = run(env);
+    expect(res.status).not.toBe(0);
+    expect(calls(env)).not.toMatch(/mkfs/);
+    expect(res.stdout + res.stderr).toMatch(/not blank/);
   });
 
   test('derives the NVMe by-id path from the volume ID', () => {

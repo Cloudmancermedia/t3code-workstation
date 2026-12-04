@@ -65,18 +65,28 @@ describe('instance', () => {
     });
   });
 
-  test('requires IMDSv2', () => {
-    template.hasResourceProperties('AWS::EC2::LaunchTemplate', {
-      LaunchTemplateData: { MetadataOptions: { HttpTokens: 'required' } },
+  test('requires IMDSv2, keeps metadata off container networks, and exposes tags', () => {
+    template.hasResourceProperties('AWS::EC2::Instance', {
+      MetadataOptions: {
+        HttpTokens: 'required',
+        // Hop limit 1: Docker containers on bridge networks can't reach the instance role.
+        HttpPutResponseHopLimit: 1,
+        // The idle shutdown reads the hold tag from metadata, so the role needs no EC2 read access.
+        InstanceMetadataTags: 'enabled',
+      },
     });
   });
 
-  test('has a 30 GB encrypted gp3 root volume', () => {
+  test('stops, not terminates, when the OS shuts down', () => {
+    template.hasResourceProperties('AWS::EC2::Instance', { InstanceInitiatedShutdownBehavior: 'stop' });
+  });
+
+  test('has a 20 GB encrypted gp3 root volume', () => {
     template.hasResourceProperties('AWS::EC2::Instance', {
       BlockDeviceMappings: [
         {
           DeviceName: '/dev/sda1',
-          Ebs: Match.objectLike({ VolumeSize: 30, VolumeType: 'gp3', Encrypted: true }),
+          Ebs: Match.objectLike({ VolumeSize: 20, VolumeType: 'gp3', Encrypted: true }),
         },
       ],
     });
@@ -121,23 +131,27 @@ describe('bootstrap', () => {
     expect(ud).toContain('/var/log/workstation-bootstrap.log');
   });
 
-  test('instance role can read the scripts asset', () => {
+  test('instance role can read the scripts object and nothing else in the assets bucket', () => {
     const policies = template.findResources('AWS::IAM::Policy');
     const instancePolicy = Object.entries(policies).find(([id]) => id.startsWith('WorkstationInstance'));
     expect(instancePolicy).toBeDefined();
-    const statements = JSON.stringify((instancePolicy![1] as any).Properties.PolicyDocument.Statement);
-    expect(statements).toContain('s3:GetObject');
-    expect(statements).not.toMatch(/s3:PutObject|s3:DeleteObject/);
+    const statements = (instancePolicy![1] as any).Properties.PolicyDocument.Statement as any[];
+    expect(statements).toHaveLength(1);
+    expect(statements[0].Action).toBe('s3:GetObject');
+    // One object key (a content hash + .zip), not the bucket or a wildcard.
+    const resource = JSON.stringify(statements[0].Resource);
+    expect(resource).toMatch(/\/[0-9a-f]{64}\.zip/);
+    expect(resource).not.toContain('*');
   });
 });
 
 describe('persistent storage', () => {
-  test('data volume is 50 GB encrypted gp3, retained, in the instance AZ, and tagged for backup', () => {
+  test('data volume is 40 GB encrypted gp3, retained, in the instance AZ, and tagged for backup', () => {
     template.hasResource('AWS::EC2::Volume', {
       DeletionPolicy: 'Retain',
       UpdateReplacePolicy: 'Retain',
       Properties: Match.objectLike({
-        Size: 50,
+        Size: 40,
         VolumeType: 'gp3',
         Encrypted: true,
         AvailabilityZone: 'us-east-1a',
@@ -156,7 +170,7 @@ describe('persistent storage', () => {
 });
 
 describe('backups', () => {
-  test('DLM snapshots the tagged volume daily at 09:30 UTC and keeps 14 days', () => {
+  test('DLM snapshots the tagged volume daily at 09:30 UTC and keeps 7 days', () => {
     template.hasResourceProperties('AWS::DLM::LifecyclePolicy', {
       State: 'ENABLED',
       PolicyDetails: Match.objectLike({
@@ -165,7 +179,7 @@ describe('backups', () => {
         Schedules: [
           Match.objectLike({
             CreateRule: { CronExpression: 'cron(30 9 * * ? *)' },
-            RetainRule: { Interval: 14, IntervalUnit: 'DAYS' },
+            RetainRule: { Interval: 7, IntervalUnit: 'DAYS' },
           }),
         ],
       }),
@@ -174,12 +188,11 @@ describe('backups', () => {
 });
 
 describe('power controller', () => {
-  test('is an ARM64 Node.js function with 128 MB, 10 s timeout, and reserved concurrency', () => {
+  test('is an ARM64 Node.js function with 128 MB and a 10 s timeout', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
       Architectures: ['arm64'],
       MemorySize: 128,
       Timeout: 10,
-      ReservedConcurrentExecutions: 2,
       Runtime: Match.stringLikeRegexp('^nodejs'),
       Environment: {
         Variables: Match.objectLike({
@@ -188,6 +201,11 @@ describe('power controller', () => {
         }),
       },
     });
+  });
+
+  test('reserves no concurrency, which new accounts with a low limit would reject', () => {
+    const fns = Object.values(template.findResources('AWS::Lambda::Function')) as any[];
+    for (const fn of fns) expect(fn.Properties.ReservedConcurrentExecutions).toBeUndefined();
   });
 
   test('Function URL uses auth type NONE', () => {
@@ -239,9 +257,10 @@ describe('power controller', () => {
 });
 
 describe('nightly shutdown', () => {
-  test('runs at 02:00 America/Denver and sends a stop action to the controller', () => {
+  // 01:30 exists every day; 02:00 is skipped on the spring-forward night.
+  test('runs at 01:30 America/Denver and sends a stop action to the controller', () => {
     template.hasResourceProperties('AWS::Scheduler::Schedule', {
-      ScheduleExpression: 'cron(0 2 * * ? *)',
+      ScheduleExpression: 'cron(30 1 * * ? *)',
       ScheduleExpressionTimezone: 'America/Denver',
       FlexibleTimeWindow: { Mode: 'OFF' },
       Target: Match.objectLike({
@@ -253,10 +272,10 @@ describe('nightly shutdown', () => {
 });
 
 describe('cost guardrails', () => {
-  test('monthly budget of $65 emails the configured address', () => {
+  test('monthly budget of $40 emails the configured address', () => {
     template.hasResourceProperties('AWS::Budgets::Budget', {
       Budget: Match.objectLike({
-        BudgetLimit: { Amount: 65, Unit: 'USD' },
+        BudgetLimit: { Amount: 40, Unit: 'USD' },
         TimeUnit: 'MONTHLY',
         BudgetType: 'COST',
       }),
@@ -266,6 +285,14 @@ describe('cost guardrails', () => {
         }),
       ]),
     });
+  });
+
+  test('alerts on actual spend at 50, 80, and 100 percent, and on a forecast over 100', () => {
+    const budget = Object.values(template.findResources('AWS::Budgets::Budget'))[0] as any;
+    const alerts = budget.Properties.NotificationsWithSubscribers.map(
+      (n: any) => `${n.Notification.NotificationType}:${n.Notification.Threshold}`,
+    );
+    expect(alerts.sort()).toEqual(['ACTUAL:100', 'ACTUAL:50', 'ACTUAL:80', 'FORECASTED:100']);
   });
 });
 
