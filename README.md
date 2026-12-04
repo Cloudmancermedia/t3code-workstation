@@ -33,7 +33,13 @@ Phase 1 (infrastructure) and Phase 2 (first-boot bootstrap) are written and test
 ## Prerequisites
 
 - Node.js 24 and pnpm on your `PATH`. CDK's Lambda bundler calls `pnpm` directly, so `corepack pnpm` alone is not enough; run `corepack enable pnpm` or install pnpm another way.
-- The `blk` AWS profile, with the account CDK-bootstrapped in `us-east-1`.
+- An AWS profile for the account you deploy to, CDK-bootstrapped in `us-east-1`. Export it once per shell so the commands below and the AWS CLI pick it up: `export AWS_PROFILE=<your-profile>`.
+- `t4g.large` offered in the configured AZ (`us-east-1a` in `config/workstation-config.ts`). AZ names map to different zones in each account, so check before the first deploy:
+
+  ```bash
+  aws ec2 describe-instance-type-offerings --region us-east-1 --location-type availability-zone \
+    --filters Name=instance-type,Values=t4g.large --query 'InstanceTypeOfferings[].Location'
+  ```
 - A budget alert email, kept out of the repo. Put it in `~/.cdk.json`:
 
   ```json
@@ -47,27 +53,27 @@ pnpm install
 pnpm typecheck
 pnpm lint       # shellcheck on scripts/
 pnpm test
-pnpm cdk synth --profile blk
-pnpm cdk diff --profile blk
+pnpm cdk synth
+pnpm cdk diff
 ```
 
 Changing anything in `scripts/` restarts the instance on the next deploy; see [docs/cloud-setup.md](docs/cloud-setup.md#updating-the-scripts-later).
 
-`cdk.context.json` pins the Ubuntu AMI. Delete its `ssm:` entry and synth again only when you mean to move to a new AMI, which replaces the instance (see spec section 3.1).
+`config/workstation-config.ts` pins the Ubuntu AMI (`amiId`), and its comment has the command that prints the current one. Change it only when you mean to move to a new AMI, which replaces the instance (see spec section 3.1). The stack makes no account lookups, so synth writes no `cdk.context.json`; the file is gitignored.
 
 ## Power controller
 
 After deploy, the stack outputs `PowerControllerUrl` and `TokenSecretName`. Read the token with:
 
 ```bash
-aws secretsmanager get-secret-value --profile blk --secret-id <TokenSecretName> --query SecretString --output text
+aws secretsmanager get-secret-value --secret-id <TokenSecretName> --query SecretString --output text
 ```
 
 | Request | Effect |
 |---|---|
-| `POST ?action=start` | Start the instance |
-| `POST ?action=stop` | Stop the instance (ignores any hold) |
+| `POST ?action=start` | Start the instance; 409 while it is still stopping |
+| `POST ?action=stop` | Stop the instance (ignores any hold); 409 while it is still starting |
 | `GET ?action=status` | Instance state and any active hold |
-| `POST ?action=hold&hours=N` | Skip the 2 AM shutdown for N hours (0 clears, max 72) |
+| `POST ?action=hold&hours=N` | Skip the 01:30 shutdown for N hours (0 clears, max 72) |
 
 Every request needs `Authorization: Bearer <token>`.

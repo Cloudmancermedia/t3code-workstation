@@ -7,7 +7,7 @@ What to do once `cdk deploy` finishes. For the no-cloud alternative, see [Option
 Connect through Session Manager (needs the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) for the AWS CLI):
 
 ```bash
-aws ssm start-session --profile blk --region us-east-1 --target <InstanceId>
+aws ssm start-session --region us-east-1 --target <InstanceId>
 ```
 
 Then:

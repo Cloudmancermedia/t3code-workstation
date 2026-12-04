@@ -4,7 +4,7 @@
 Infrastructure: AWS CDK (TypeScript)  
 AWS Region: `us-east-1`  
 Availability Zone: `us-east-1a`  
-Deployment profile: `blk`  
+Deployment profile: any profile for the target account, set with `AWS_PROFILE`  
 Schedule timezone: `America/Denver`
 
 > **Status: built, not deployed (December 2026).** Phases 1 and 2 are built and tested; Phase 3 isn't started. This is Option B in the [README](../README.md). Option A, a Mac kept awake running T3 as a background service, covers the same use for $0/month when such a Mac is available: [local-host-setup.md](local-host-setup.md).
@@ -22,7 +22,7 @@ The central design principle is to treat EC2 as replaceable compute and the deve
 | Component | Original specification | Recommended approach |
 |---|---|---|
 | Compute | `t4g.large` | Keep initially; make configurable |
-| Storage | Single 50 GB root volume | Separate 30 GB root and 50 GB persistent development volumes |
+| Storage | Single 50 GB root volume | Separate 20 GB root and 40 GB persistent development volumes |
 | Networking | Default VPC | Dedicated VPC, one public subnet, no NAT gateway |
 | Initial access | EC2 Instance Connect | AWS Systems Manager Session Manager |
 | Remote access | Tailscale | T3 Connect for T3 Code; Tailscale for SSH only |
@@ -71,8 +71,8 @@ flowchart TB
             EC2 --- SSMA
         end
 
-        Root[(30 GB encrypted root EBS)]
-        Data[(50 GB encrypted retained data EBS)]
+        Root[(20 GB encrypted root EBS)]
+        Data[(40 GB encrypted retained data EBS)]
         EC2 --- Root
         EC2 --- Data
         Data --> Backup
@@ -92,16 +92,17 @@ The instance has an automatically assigned public IPv4 address for outbound inte
 
 - Instance type: `t4g.large` (AWS Graviton ARM64, 2 vCPUs, 8 GiB RAM).
 - Operating system: Ubuntu Server 24.04 LTS ARM64.
-- Root volume: 30 GB encrypted gp3 EBS.
-- Development volume: 50 GB encrypted gp3 EBS, independently provisioned and retained.
+- Root volume: 20 GB encrypted gp3 EBS.
+- Development volume: 40 GB encrypted gp3 EBS, independently provisioned and retained.
 - Enable EC2 API termination protection and CloudFormation stack termination protection.
-- Require IMDSv2.
+- Require IMDSv2 with a hop limit of 1, so Docker containers on bridge networks can't reach the instance role. Allow instance tags in metadata (the idle shutdown in 4.5 reads the hold tag there).
+- Set OS-initiated shutdown to stop, not terminate.
 - Keep the data volume and instance in the same Availability Zone: `us-east-1a`. `t4g.large` is offered in every `us-east-1` zone except `us-east-1e` (checked 2026-12-02 with `describe-instance-type-offerings`).
 
 | Volume | Size | Contents |
 |---|---:|---|
-| Root | 30 GB | Ubuntu, system packages, systemd, 4 GB swapfile, Docker images (`/var/lib/docker`) |
-| Development | 50 GB | Repositories, credentials, agent histories, user configuration |
+| Root | 20 GB | Ubuntu, system packages, systemd, 4 GB swapfile, Docker images (`/var/lib/docker`) |
+| Development | 40 GB | Repositories, credentials, agent histories, user configuration |
 
 Mount the development volume at `/home/ubuntu` to preserve the user's working environment:
 
@@ -124,9 +125,9 @@ The directory names are illustrative; verify the installed versions' actual stat
 
 Use a separately managed CDK `Volume` with `RemovalPolicy.RETAIN`. Setting `deleteOnTermination: false` on an instance root volume preserves the old disk but does not automatically attach it to a replacement instance.
 
-The root volume grew from 20 GB to 30 GB (about $0.80/month) because it holds the OS, the swapfile, system-wide tools, and Docker images, none of which live on the data volume.
+The 2026-12-04 cost review cut the volumes to 20 GB root and 40 GB data, saving $1.60/month. The root holds the OS, the 4 GB swapfile, system-wide tools, and Docker images; a fresh Ubuntu 24.04 install with the bootstrap packages fits well inside 20 GB, but heavy Docker use is the thing to watch. gp3 volumes can grow in place later; they can't shrink.
 
-The bootstrap process must wait for the correct data volume, format it only when it is genuinely new, and mount it by filesystem UUID or another stable identifier. Initialize the user home directory only on first setup, preserve permissions, and prevent T3 Code from starting if the data volume is not mounted. Never overwrite an existing filesystem during bootstrap.
+The bootstrap process must wait for the correct data volume, format it only when it is genuinely new (blkid finds nothing and the first MiB is all zeros), and mount it by filesystem UUID or another stable identifier. Initialize the user home directory only on first setup, preserve permissions, and prevent T3 Code from starting if the data volume is not mounted. Never overwrite an existing filesystem during bootstrap.
 
 T3 Code runs as a systemd **user** service with lingering enabled (see 5.2), so it is started by the user's own systemd manager, not by a system unit. Put the mount gate on that manager: a drop-in for `user@1000.service` with `RequiresMountsFor=/home/ubuntu`. Without it, the user manager could start against the empty root-disk `/home/ubuntu`. The unit files for the user service live under `~/.config/systemd/user`, on the data volume.
 
@@ -134,28 +135,29 @@ An EBS volume is Availability Zone-specific. Instance replacement must coordinat
 
 CloudFormation cannot move the data volume to a replacement instance: it creates the new instance and attachment before deleting the old ones, so the new attachment fails while the old instance still holds the volume. Decided approach (Q2, 2026-12-02): make replacement impossible by accident and do it by hand when needed. Replacement should be rare, and losing the instance itself is acceptable because all state lives on the data volume and snapshots.
 
-- Pin the AMI in `cdk.context.json` (3.2).
+- Pin the AMI ID in `config/workstation-config.ts` (3.2).
 - Keep user-data changes from replacing the instance (the CDK `Instance` default, `userDataCausesReplacement: false`). CloudFormation still **restarts** the instance when user data changes ("Update requires: Some interruptions"), which happens whenever a file in `scripts/` changes.
-- Know what does force replacement: `ImageId` and `LaunchTemplate` ("Update requires: Replacement" in the `AWS::EC2::Instance` reference). CDK creates a launch template for `requireImdsv2`, so changing metadata options replaces the instance. Termination protection makes an unplanned replacement fail instead of proceeding.
+- Know what does force replacement: `ImageId` and `LaunchTemplate` ("Update requires: Replacement" in the `AWS::EC2::Instance` reference). The stack sets metadata options on the instance itself (`httpTokens`, not `requireImdsv2`), so it has no launch template. Termination protection makes an unplanned replacement fail instead of proceeding.
 - Enable EC2 API termination protection, which also makes an unplanned CloudFormation replacement fail instead of proceeding.
 - Document the manual procedure in `docs/disaster-recovery.md`: stop the instance, detach the volume, deploy the replacement, attach, verify the mount, re-enroll Tailscale (5.1), and confirm T3 Connect reconnects (5.2). Keep the runbook short.
 
 ### 3.2 AMI pinning
 
-A reference to the `current` public SSM parameter is not itself an immutable AMI pin. Cache the resolved value in CDK context or use an explicit AMI ID.
+A reference to the `current` public SSM parameter is not itself an immutable AMI pin. The stack pins an explicit AMI ID in `config/workstation-config.ts`:
 
 ```typescript
-import { MachineImage } from 'aws-cdk-lib/aws-ec2';
-
-const machineImage = MachineImage.fromSsmParameter(
-  '/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id',
-  {
-    cachedInContext: true,
-  },
-);
+const machineImage = MachineImage.genericLinux({ [config.region]: config.amiId });
 ```
 
-Commit `cdk.context.json` to source control so AMI updates are deliberate. An intentional AMI update may require instance replacement and a documented volume migration procedure.
+An earlier version cached the SSM lookup in `cdk.context.json`. That file keys every entry by account ID, which doesn't belong in a public repo, so the stack now makes no lookups at all: the AMI comes from config and the stack reports its one configured AZ. To move to a new AMI, read the current ID and edit config:
+
+```bash
+aws ssm get-parameter --region us-east-1 \
+  --name /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id \
+  --query Parameter.Value --output text
+```
+
+An intentional AMI update replaces the instance and follows the procedure in 3.1.
 
 Ubuntu 26.04 LTS ARM64 AMIs are also published (the matching `26.04` SSM parameter resolved on 2026-12-02). The recommendation is to stay on 24.04 LTS, which is the more mature release and is supported into 2029. Moving to 26.04 later is an AMI update and follows the replacement procedure in 3.1.
 
@@ -209,12 +211,11 @@ For convenient iOS Shortcut integration, a Function URL with authentication type
 - Generate a random 256-bit token and store it in AWS Secrets Manager.
 - Store the secret ARN, rather than the plaintext token, in the Lambda configuration.
 - Retrieve the token securely and compare it in constant time.
-- Configure reserved concurrency to limit simultaneous executions.
 - Do not commit credentials to Git, embed them in CDK templates, or write them to logs.
-- Return `401` for unauthorized requests, `400` for invalid actions, and `405` for unsupported methods.
+- Return `401` for unauthorized requests, `400` for invalid actions, `405` for unsupported methods, and `409` with the current state when start or stop hits an instance that is still changing state.
 - Restrict the trusted EventBridge invocation path separately from the public HTTP request path.
 
-With Function URL authentication type `NONE`, AWS does not authenticate callers before invoking the function. Application-level authentication protects the operation, not invocation itself. Reserved concurrency is not a full rate-limiting or abuse-protection mechanism. IAM authentication is a stronger alternative if the client can securely sign requests with SigV4.
+With Function URL authentication type `NONE`, AWS does not authenticate callers before invoking the function. Application-level authentication protects the operation, not invocation itself. The stack sets no reserved concurrency: new accounts often have a regional limit of 10, and CloudFormation rejects a reservation that leaves fewer than 10 unreserved. A bad token costs one short Lambda invocation, which the free tier covers many times over. IAM authentication is a stronger alternative if the client can securely sign requests with SigV4.
 
 ### 4.3 IAM permissions
 
@@ -250,7 +251,7 @@ Use EventBridge Scheduler with an explicit timezone rather than a fixed UTC cron
 import { CfnSchedule } from 'aws-cdk-lib/aws-scheduler';
 
 new CfnSchedule(this, 'NightlyShutdown', {
-  scheduleExpression: 'cron(0 2 * * ? *)',
+  scheduleExpression: 'cron(30 1 * * ? *)',
   scheduleExpressionTimezone: 'America/Denver',
   flexibleTimeWindow: {
     mode: 'OFF',
@@ -263,7 +264,7 @@ new CfnSchedule(this, 'NightlyShutdown', {
 });
 ```
 
-EventBridge Scheduler handles daylight saving changes. A scheduled local time that does not exist during the spring clock change is skipped.
+EventBridge Scheduler handles daylight saving changes. A scheduled local time that does not exist during the spring clock change is skipped. In Denver that hour is 02:00–02:59, which is why the stop runs at 01:30.
 
 Implement an optional shutdown override to avoid interrupting long-running builds and agents. Normal EC2 stops preserve disk contents but not running processes or in-memory execution. Graceful shutdown does not guarantee that ongoing coding-agent tasks can resume where they left off.
 
@@ -374,7 +375,7 @@ Avoid assigning broad AWS deployment permissions to the workstation instance rol
 |---|---|---|
 | Daily coding | Open T3 Code on the MacBook or iPhone; the workstation appears through T3 Connect | Immediate when service is ready |
 | Start from phone | Invoke the authenticated POST start shortcut; Tailscale and T3 start automatically | Original estimate: 30–45 seconds; measure in practice |
-| Nightly shutdown | Scheduler invokes the power controller at 2 AM Mountain Time | Automatic, subject to override and DST behavior |
+| Nightly shutdown | Scheduler invokes the power controller at 01:30 Mountain Time | Automatic, subject to override and DST behavior |
 | Claude OAuth refresh | Connect via Tailscale SSH, run `claude auth login`, complete authorization | Depends on authentication flow |
 | Install dependencies | Use the coding agent or SSH to run the appropriate package manager | Depends on installation |
 | Tailscale failure | Connect through AWS Systems Manager Session Manager | Depends on SSM connectivity |
@@ -383,9 +384,9 @@ Avoid assigning broad AWS deployment permissions to the workstation instance rol
 
 ## 7. Backups and disaster recovery
 
-- Take automated daily EBS snapshots of the development volume, initially retaining them for 14 days.
+- Take automated daily EBS snapshots of the development volume, retaining them for 7 days.
 - Use AWS Data Lifecycle Manager (DLM), targeting the data volume by tag. AWS Backup adds vaults and plans that a single volume does not need.
-- DLM schedules run in UTC. Schedule the snapshot at 09:30 UTC, which is 2:30 AM MST and 3:30 AM MDT, so it always runs after the 2 AM Denver shutdown. Snapshots then come from a stopped volume and are consistent, unless a shutdown hold kept the instance running.
+- DLM schedules run in UTC. Schedule the snapshot at 09:30 UTC, which is 2:30 AM MST and 3:30 AM MDT, so it always runs after the 01:30 Denver shutdown. Snapshots then come from a stopped volume and are consistent, unless a shutdown hold kept the instance running.
 - Protect the root volume through reproducible bootstrap and, where necessary, root snapshots or AMIs.
 - Snapshots contain sensitive credentials and uncommitted work; encrypt them and restrict access.
 - Snapshots taken during active writes may be crash-consistent rather than application-consistent. Quiesce applications or take backups after a clean shutdown when practical.
@@ -450,7 +451,7 @@ EBS cost = provisioned GB × 0.08
 Estimated total = compute + IPv4 + EBS + 0.40
 ```
 
-A nightly stop alone does not imply 15 active hours per day. Actual runtime depends on when the instance is started and stopped. Configure an initial AWS Budgets alert at $65/month, noting that a budget alert is not a hard spending cap.
+A nightly stop alone does not imply 15 active hours per day. Actual runtime depends on when the instance is started and stopped. Configure an AWS Budgets limit of $40/month with email alerts at 50%, 80%, and 100% of actual spend and at 100% forecast, noting that a budget alert is not a hard spending cap.
 
 ## 10. Proposed CDK repository structure
 
@@ -481,7 +482,6 @@ t3-cloud-workstation/
 │   ├── ios-shortcuts.md
 │   └── disaster-recovery.md
 ├── cdk.json
-├── cdk.context.json
 ├── package.json
 ├── pnpm-lock.yaml
 ├── tsconfig.json
@@ -510,15 +510,15 @@ Keep the repository small and avoid unnecessary abstractions. Use TypeScript CDK
 ```yaml
 region: us-east-1
 availabilityZone: us-east-1a
-deployProfile: blk
+deployProfile: $AWS_PROFILE
 instanceType: t4g.large
 cpuCredits: unlimited          # AWS default for T4g
 architecture: arm64
 operatingSystem: ubuntu-24.04
 
 storage:
-  rootVolumeGb: 30
-  dataVolumeGb: 50
+  rootVolumeGb: 20
+  dataVolumeGb: 40
   encrypted: true
   retainDataVolume: true
 
@@ -535,14 +535,14 @@ access:
 
 power:
   nightlyShutdown: true
-  shutdownTime: "02:00"
+  shutdownTime: "01:30"        # 02:00 is skipped on the spring-forward night
   timezone: America/Denver
   allowShutdownOverride: true  # tag-based hold
 
 backup:
   enabled: true
   frequency: daily
-  retentionDays: 14
+  retentionDays: 7
   scheduleUtc: "09:30"
 
 budget:
@@ -597,9 +597,9 @@ All resolved 2026-12-02 and 2026-12-03. The rest of the spec reflects these answ
 
 Settled during the 2026-12-02 review:
 
-- Deployment profile is `blk`. The CDK bootstrap stack already exists in that account in `us-east-1`.
+- The deploy profile comes from `AWS_PROFILE`; no profile name is committed. The target account must be CDK-bootstrapped in `us-east-1`.
 - Availability Zone is `us-east-1a`.
-- Root volume is 30 GB.
+- Root volume is 30 GB (cut to 20 GB, with a 40 GB data volume, in the 2026-12-04 cost review).
 - T3 Code is reached through T3 Connect (Q1); Tailscale carries SSH only and needs no operator permission.
 - Snapshots run through DLM at 09:30 UTC.
 - The OS stays on Ubuntu 24.04 LTS.
