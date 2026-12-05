@@ -17,7 +17,7 @@ set -euo pipefail
 IDLE_MINUTES="${IDLE_MINUTES:?IDLE_MINUTES is required (0 turns the idle shutdown off)}"
 HOLD_TAG_KEY="${HOLD_TAG_KEY:?HOLD_TAG_KEY is required}"
 T3_USER="${T3_USER:-ubuntu}"
-# T3 0.1.13 installed to ~/.t3/bin on macOS; earlier notes say ~/.local/bin. Take whichever exists.
+# The macOS installer uses ~/.t3/bin, the Linux one ~/.local/bin. Take whichever exists.
 if [ -z "${T3_BIN:-}" ]; then
   T3_BIN=/home/$T3_USER/.t3/bin/t3
   [ -x "$T3_BIN" ] || T3_BIN=/home/$T3_USER/.local/bin/t3

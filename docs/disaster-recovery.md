@@ -21,7 +21,7 @@ aws ssm start-session --target "$INSTANCE"
 sudo workstation-bootstrap
 ```
 
-If Tailscale lost its identity, re-enroll with `sudo tailscale up --ssh` ([cloud-setup.md step 2](cloud-setup.md#2-enroll-tailscale)).
+If Tailscale lost its identity, re-enroll with `sudo tailscale up --ssh` ([cloud-setup.md step 4](cloud-setup.md#step-4-enroll-tailscale)).
 
 ## 2. Get a file back from a snapshot
 
@@ -67,7 +67,7 @@ Needed for an AMI change, or when the instance itself is lost. CloudFormation ca
 5. The new instance boots, attaches the volume, and runs bootstrap, which finds the existing filesystem and mounts it. Check with `findmnt /home/ubuntu` over Session Manager.
 6. Re-enroll Tailscale (`sudo tailscale up --ssh`), then remove the old machine from the Tailscale admin console.
 7. Run `t3 service protect` again as `ubuntu`. Half of its drop-ins live under `/etc/systemd`, on the root disk, so a new instance doesn't have them.
-8. Open T3 on your phone. The T3 Connect identity lives in `~/.t3` on the data volume, so the workstation should come back without re-enrolling. If it doesn't, run [cloud-setup.md step 4](cloud-setup.md#4-t3-code) again.
+8. Open T3 on your phone. The T3 Connect identity lives in `~/.t3` on the data volume, so the workstation should come back without re-enrolling. If it doesn't, run [cloud-setup.md step 5](cloud-setup.md#step-5-sign-in-to-t3-connect) again.
 
 Not yet verified: that CloudFormation deletes the old, already-detached volume attachment without an error in step 4.
 

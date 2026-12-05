@@ -41,4 +41,4 @@ chmod 755 /usr/local/sbin/workstation-bootstrap
 
 mkdir -p /var/lib/workstation
 date -u +%Y-%m-%dT%H:%M:%SZ > /var/lib/workstation/bootstrap-complete
-log "done. Next: sudo tailscale up --ssh, then sign in to GitHub, Claude Code, and T3 Code (docs/cloud-setup.md)"
+log "done. Next: sudo tailscale up --ssh, then T3 Connect, GitHub, and Claude Code (docs/cloud-setup.md steps 4-8)"

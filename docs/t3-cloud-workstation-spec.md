@@ -521,6 +521,7 @@ t3-cloud-workstation/
 │   └── scripts-lint.test.ts
 ├── docs/
 │   ├── cloud-setup.md
+│   ├── first-deploy-log.md
 │   ├── ios-shortcuts.md
 │   └── disaster-recovery.md
 ├── cdk.json
@@ -604,7 +605,7 @@ budget:
 - [x] Implement timezone-aware EventBridge Scheduler shutdown and an override mechanism.
 - [x] Implement the idle stop (4.5).
 - [x] Configure daily snapshot retention and the budget alerts.
-- [x] Implement idempotent OS bootstrap and toolchain installation, including the `t3` binary. T3 Connect enrollment stays manual (`docs/cloud-setup.md` step 4).
+- [x] Implement idempotent OS bootstrap and toolchain installation, including the `t3` binary. T3 Connect enrollment stays manual (`docs/cloud-setup.md` step 5).
 - [x] Add CDK assertion tests for network isolation, IAM scope, encryption, retention, and scheduling.
 - [x] Write `docs/disaster-recovery.md` and `docs/ios-shortcuts.md`.
 - [x] Run `cdk synth`. Review `cdk diff` against the target account before deploying.

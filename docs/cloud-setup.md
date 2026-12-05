@@ -55,7 +55,7 @@ A good run ends with:
 [bootstrap] installing user tools
 ...
 [install-user-tools] installing T3 Code
-[bootstrap] done. Next: sudo tailscale up --ssh, then sign in to GitHub, Claude Code, and T3 Code (docs/cloud-setup.md)
+[bootstrap] done. Next: sudo tailscale up --ssh, then T3 Connect, GitHub, and Claude Code (docs/cloud-setup.md steps 4-8)
 ```
 
 If bootstrap failed partway, fix the cause and run `sudo workstation-bootstrap`. Every stage is safe to repeat. If it failed before the last stage, `workstation-bootstrap` doesn't exist yet; re-run the user data directly:
