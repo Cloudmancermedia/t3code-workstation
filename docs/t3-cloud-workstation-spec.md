@@ -4,10 +4,10 @@
 Infrastructure: AWS CDK (TypeScript)  
 AWS Region: `us-east-1`  
 Availability Zone: `us-east-1a`  
-Deployment profile: `blk`  
+Deployment profile: any profile for the target account, set with `AWS_PROFILE`  
 Schedule timezone: `America/Denver`
 
-> **Status: built, not deployed (December 2026).** Phases 1 and 2 are built and tested; Phase 3 isn't started. This is Option B in the [README](../README.md). Option A, a Mac kept awake running T3 as a background service, covers the same use for $0/month when such a Mac is available: [local-host-setup.md](local-host-setup.md).
+> **Status: built, not deployed (December 2026).** Phases 1–3 are built and pass their tests and `cdk synth`; T3 Connect enrollment stays a manual step. Phase 4, validation on a deployed instance, is next. This is Option B in the [README](../README.md). Option A, a Mac kept awake running T3 as a background service, covers the same use for $0/month when such a Mac is available: [local-host-setup.md](local-host-setup.md).
 
 Design decisions made during review are collected in [section 15](#15-decisions). Guiding rule: build the smallest thing that gives a reliable, persistent workstation; skip features that don't change the daily experience.
 
@@ -22,7 +22,7 @@ The central design principle is to treat EC2 as replaceable compute and the deve
 | Component | Original specification | Recommended approach |
 |---|---|---|
 | Compute | `t4g.large` | Keep initially; make configurable |
-| Storage | Single 50 GB root volume | Separate 30 GB root and 50 GB persistent development volumes |
+| Storage | Single 50 GB root volume | Separate 20 GB root and 40 GB persistent development volumes |
 | Networking | Default VPC | Dedicated VPC, one public subnet, no NAT gateway |
 | Initial access | EC2 Instance Connect | AWS Systems Manager Session Manager |
 | Remote access | Tailscale | T3 Connect for T3 Code; Tailscale for SSH only |
@@ -71,8 +71,8 @@ flowchart TB
             EC2 --- SSMA
         end
 
-        Root[(30 GB encrypted root EBS)]
-        Data[(50 GB encrypted retained data EBS)]
+        Root[(20 GB encrypted root EBS)]
+        Data[(40 GB encrypted retained data EBS)]
         EC2 --- Root
         EC2 --- Data
         Data --> Backup
@@ -92,16 +92,17 @@ The instance has an automatically assigned public IPv4 address for outbound inte
 
 - Instance type: `t4g.large` (AWS Graviton ARM64, 2 vCPUs, 8 GiB RAM).
 - Operating system: Ubuntu Server 24.04 LTS ARM64.
-- Root volume: 30 GB encrypted gp3 EBS.
-- Development volume: 50 GB encrypted gp3 EBS, independently provisioned and retained.
+- Root volume: 20 GB encrypted gp3 EBS.
+- Development volume: 40 GB encrypted gp3 EBS, independently provisioned and retained.
 - Enable EC2 API termination protection and CloudFormation stack termination protection.
-- Require IMDSv2.
+- Require IMDSv2 with a hop limit of 1, so Docker containers on bridge networks can't reach the instance role. Allow instance tags in metadata (the idle shutdown in 4.5 reads the hold tag there).
+- Set OS-initiated shutdown to stop, not terminate.
 - Keep the data volume and instance in the same Availability Zone: `us-east-1a`. `t4g.large` is offered in every `us-east-1` zone except `us-east-1e` (checked 2026-12-02 with `describe-instance-type-offerings`).
 
 | Volume | Size | Contents |
 |---|---:|---|
-| Root | 30 GB | Ubuntu, system packages, systemd, 4 GB swapfile, Docker images (`/var/lib/docker`) |
-| Development | 50 GB | Repositories, credentials, agent histories, user configuration |
+| Root | 20 GB | Ubuntu, system packages, systemd, 4 GB swapfile, Docker images (`/var/lib/docker`) |
+| Development | 40 GB | Repositories, credentials, agent histories, user configuration |
 
 Mount the development volume at `/home/ubuntu` to preserve the user's working environment:
 
@@ -124,9 +125,9 @@ The directory names are illustrative; verify the installed versions' actual stat
 
 Use a separately managed CDK `Volume` with `RemovalPolicy.RETAIN`. Setting `deleteOnTermination: false` on an instance root volume preserves the old disk but does not automatically attach it to a replacement instance.
 
-The root volume grew from 20 GB to 30 GB (about $0.80/month) because it holds the OS, the swapfile, system-wide tools, and Docker images, none of which live on the data volume.
+The 2026-12-04 cost review cut the volumes to 20 GB root and 40 GB data, saving $1.60/month. The root holds the OS, the 4 GB swapfile, system-wide tools, and Docker images; a fresh Ubuntu 24.04 install with the bootstrap packages fits well inside 20 GB, but heavy Docker use is the thing to watch. gp3 volumes can grow in place later; they can't shrink.
 
-The bootstrap process must wait for the correct data volume, format it only when it is genuinely new, and mount it by filesystem UUID or another stable identifier. Initialize the user home directory only on first setup, preserve permissions, and prevent T3 Code from starting if the data volume is not mounted. Never overwrite an existing filesystem during bootstrap.
+The bootstrap process must wait for the correct data volume, format it only when it is genuinely new (`blkid -p` finds no filesystem or other signature; a new encrypted EBS volume reads as pseudorandom bytes, so a zero check can't be used), and mount it by filesystem UUID or another stable identifier. Initialize the user home directory only on first setup, preserve permissions, and prevent T3 Code from starting if the data volume is not mounted. Never overwrite an existing filesystem during bootstrap.
 
 T3 Code runs as a systemd **user** service with lingering enabled (see 5.2), so it is started by the user's own systemd manager, not by a system unit. Put the mount gate on that manager: a drop-in for `user@1000.service` with `RequiresMountsFor=/home/ubuntu`. Without it, the user manager could start against the empty root-disk `/home/ubuntu`. The unit files for the user service live under `~/.config/systemd/user`, on the data volume.
 
@@ -134,28 +135,29 @@ An EBS volume is Availability Zone-specific. Instance replacement must coordinat
 
 CloudFormation cannot move the data volume to a replacement instance: it creates the new instance and attachment before deleting the old ones, so the new attachment fails while the old instance still holds the volume. Decided approach (Q2, 2026-12-02): make replacement impossible by accident and do it by hand when needed. Replacement should be rare, and losing the instance itself is acceptable because all state lives on the data volume and snapshots.
 
-- Pin the AMI in `cdk.context.json` (3.2).
+- Pin the AMI ID in `config/workstation-config.ts` (3.2).
 - Keep user-data changes from replacing the instance (the CDK `Instance` default, `userDataCausesReplacement: false`). CloudFormation still **restarts** the instance when user data changes ("Update requires: Some interruptions"), which happens whenever a file in `scripts/` changes.
-- Know what does force replacement: `ImageId` and `LaunchTemplate` ("Update requires: Replacement" in the `AWS::EC2::Instance` reference). CDK creates a launch template for `requireImdsv2`, so changing metadata options replaces the instance. Termination protection makes an unplanned replacement fail instead of proceeding.
+- Know what does force replacement: `ImageId` and `LaunchTemplate` ("Update requires: Replacement" in the `AWS::EC2::Instance` reference). The stack sets metadata options on the instance itself (`httpTokens`, not `requireImdsv2`), so it has no launch template. Termination protection makes an unplanned replacement fail instead of proceeding.
 - Enable EC2 API termination protection, which also makes an unplanned CloudFormation replacement fail instead of proceeding.
 - Document the manual procedure in `docs/disaster-recovery.md`: stop the instance, detach the volume, deploy the replacement, attach, verify the mount, re-enroll Tailscale (5.1), and confirm T3 Connect reconnects (5.2). Keep the runbook short.
 
 ### 3.2 AMI pinning
 
-A reference to the `current` public SSM parameter is not itself an immutable AMI pin. Cache the resolved value in CDK context or use an explicit AMI ID.
+A reference to the `current` public SSM parameter is not itself an immutable AMI pin. The stack pins an explicit AMI ID in `config/workstation-config.ts`:
 
 ```typescript
-import { MachineImage } from 'aws-cdk-lib/aws-ec2';
-
-const machineImage = MachineImage.fromSsmParameter(
-  '/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id',
-  {
-    cachedInContext: true,
-  },
-);
+const machineImage = MachineImage.genericLinux({ [config.region]: config.amiId });
 ```
 
-Commit `cdk.context.json` to source control so AMI updates are deliberate. An intentional AMI update may require instance replacement and a documented volume migration procedure.
+An earlier version cached the SSM lookup in `cdk.context.json`. That file keys every entry by account ID, which doesn't belong in a public repo, so the stack now makes no lookups at all: the AMI comes from config and the stack reports its one configured AZ. To move to a new AMI, read the current ID and edit config:
+
+```bash
+aws ssm get-parameter --region us-east-1 \
+  --name /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id \
+  --query Parameter.Value --output text
+```
+
+An intentional AMI update replaces the instance and follows the procedure in 3.1.
 
 Ubuntu 26.04 LTS ARM64 AMIs are also published (the matching `26.04` SSM parameter resolved on 2026-12-02). The recommendation is to stay on 24.04 LTS, which is the more mature release and is supported into 2029. Moving to 26.04 later is an AMI update and follows the replacement procedure in 3.1.
 
@@ -209,12 +211,11 @@ For convenient iOS Shortcut integration, a Function URL with authentication type
 - Generate a random 256-bit token and store it in AWS Secrets Manager.
 - Store the secret ARN, rather than the plaintext token, in the Lambda configuration.
 - Retrieve the token securely and compare it in constant time.
-- Configure reserved concurrency to limit simultaneous executions.
 - Do not commit credentials to Git, embed them in CDK templates, or write them to logs.
-- Return `401` for unauthorized requests, `400` for invalid actions, and `405` for unsupported methods.
+- Return `401` for unauthorized requests, `400` for invalid actions, `405` for unsupported methods, and `409` with the current state when start or stop hits an instance that is still changing state.
 - Restrict the trusted EventBridge invocation path separately from the public HTTP request path.
 
-With Function URL authentication type `NONE`, AWS does not authenticate callers before invoking the function. Application-level authentication protects the operation, not invocation itself. Reserved concurrency is not a full rate-limiting or abuse-protection mechanism. IAM authentication is a stronger alternative if the client can securely sign requests with SigV4.
+With Function URL authentication type `NONE`, AWS does not authenticate callers before invoking the function. Application-level authentication protects the operation, not invocation itself. The stack sets no reserved concurrency: new accounts often have a regional limit of 10, and CloudFormation rejects a reservation that leaves fewer than 10 unreserved. A bad token costs one short Lambda invocation, which the free tier covers many times over. IAM authentication is a stronger alternative if the client can securely sign requests with SigV4.
 
 ### 4.3 IAM permissions
 
@@ -250,7 +251,7 @@ Use EventBridge Scheduler with an explicit timezone rather than a fixed UTC cron
 import { CfnSchedule } from 'aws-cdk-lib/aws-scheduler';
 
 new CfnSchedule(this, 'NightlyShutdown', {
-  scheduleExpression: 'cron(0 2 * * ? *)',
+  scheduleExpression: 'cron(30 1 * * ? *)',
   scheduleExpressionTimezone: 'America/Denver',
   flexibleTimeWindow: {
     mode: 'OFF',
@@ -263,18 +264,41 @@ new CfnSchedule(this, 'NightlyShutdown', {
 });
 ```
 
-EventBridge Scheduler handles daylight saving changes. A scheduled local time that does not exist during the spring clock change is skipped.
+EventBridge Scheduler handles daylight saving changes. A scheduled local time that does not exist during the spring clock change is skipped. In Denver that hour is 02:00–02:59, which is why the stop runs at 01:30.
 
 Implement an optional shutdown override to avoid interrupting long-running builds and agents. Normal EC2 stops preserve disk contents but not running processes or in-memory execution. Graceful shutdown does not guarantee that ongoing coding-agent tasks can resume where they left off.
 
 Override mechanism (Q3):
 
 - `POST ?action=hold&hours=N` writes a `workstation:shutdown-hold-until` tag (ISO-8601 UTC) on the instance.
-- The scheduled stop reads the tag and skips the stop while the hold is in the future.
+- The scheduled stop and the idle stop (4.5) both read the tag and skip the stop while the hold is in the future.
 - A manual `POST ?action=stop` ignores the hold.
 - A hold expires on its own; no cleanup job is needed. `status` reports any active hold.
 
 The scheduler invokes the Lambda directly with `{ "action": "stop" }`. Function URL events always carry `requestContext.http`, so the handler treats an event without it as the trusted scheduler path and applies the hold check there. Only principals with `lambda:InvokeFunction`, which means the scheduler role, can produce that event shape.
+
+### 4.5 Idle stop
+
+The nightly stop alone leaves the instance running all evening after a short session. The instance also stops itself after 45 minutes with no sign of use (`idleMinutes` in config; 0 turns it off).
+
+A systemd timer runs `scripts/idle-shutdown.sh` as root every 5 minutes. Each run asks whether anything counts as use:
+
+| Signal | How it's read |
+|---|---|
+| A T3 thread is running, has pending background tasks, or was updated inside the window | `t3 thread list --json --project <dir>` as `ubuntu`, for each directory under `~/projects` |
+| Someone is logged in | `loginctl list-sessions`, plus any `ssm-session-worker` process for Session Manager (matched with `pgrep -f`; the kernel cuts process names to 15 characters) |
+| The machine is busy | 5-minute load average at or above 0.5 |
+| A shutdown hold is active | The hold tag, read from instance metadata (instance metadata tags are enabled), so the instance role needs no EC2 permissions |
+
+Any signal resets the idle clock to now, except a thread that only counts because of a recent update: that sets the clock to the update's own time, so a thread last touched at 10:00 lets the instance stop at 10:45, not 45 minutes after the last check that saw it. The clock never moves backwards. Once the clock is older than the window, the script runs `systemctl poweroff`; the instance's shutdown behaviour is `stop`, so both volumes stay. The clock lives in `/run`, which starts empty on every boot, so a fresh start always gets the full window.
+
+Trade-offs:
+
+- Projects outside `~/projects` are invisible to the T3 check. Keep projects there, or rely on the other signals.
+- An agent waiting for approval stops updating its thread. After 45 minutes it looks idle, and the instance stops. Its state is on the data volume, so the thread resumes after a start. Use `hold` before walking away from a long run that might ask for approval.
+- Whether a Tailscale SSH session registers with logind is not yet verified; check it in the Phase 4 validation. Until then, a load average or a T3 thread covers most SSH use.
+- A failed T3 query counts as no activity, so a broken T3 server can't keep the instance running forever. Each failure is logged (`t3 thread list failed for <dir>`), because a T3 server the root-run check can't reach looks exactly like an idle one.
+- A thread whose `updatedAt` won't parse loses only that signal; its status and background tasks still count.
 
 ## 5. Software and OS environment
 
@@ -304,7 +328,7 @@ Sources: the T3 Code user docs (`docs/user/install.md`, `remote-access.md`, `bac
 
 **Commands**
 
-- Install: `curl -fsSL https://t3.codes/install.sh | sh` puts the launcher in `~/.local/bin/t3`, which is on the data volume. `T3CODE_VERSION=<version>` pins a release.
+- Install: `curl -fsSL https://t3.codes/install.sh | sh`. The T3 docs say it puts the launcher in `~/.local/bin/t3`; on the MacBook, `t3` 0.1.13 runs from `~/.t3/bin/t3`. Both are on the data volume. `install-user-tools.sh` runs the installer once, and `idle-shutdown.sh` looks in both places. `T3CODE_VERSION=<version>` pins a release.
 - `t3 up` sets up remote access **and** installs the background service. Flags: `--connect` / `--no-connect` (T3 Connect), `--lan` / `--no-lan` (LAN and tailnet access protected only by a pairing code), `--yes` (no questions; "a new machine gets T3 Connect"), and `--headless` (sign in with a URL and code on any device, automatic over SSH).
 - `t3 service install | restart | uninstall | status` manages the background service directly. On Linux it is a systemd user service, which requires lingering. Never run it as root.
 - `t3 service protect` protects the T3 Code server from agents under memory pressure (Linux with systemd; asks for sudo). Run it: an 8 GiB instance running several agents can hit memory pressure.
@@ -374,7 +398,7 @@ Avoid assigning broad AWS deployment permissions to the workstation instance rol
 |---|---|---|
 | Daily coding | Open T3 Code on the MacBook or iPhone; the workstation appears through T3 Connect | Immediate when service is ready |
 | Start from phone | Invoke the authenticated POST start shortcut; Tailscale and T3 start automatically | Original estimate: 30–45 seconds; measure in practice |
-| Nightly shutdown | Scheduler invokes the power controller at 2 AM Mountain Time | Automatic, subject to override and DST behavior |
+| Nightly shutdown | Scheduler invokes the power controller at 01:30 Mountain Time | Automatic, subject to override and DST behavior |
 | Claude OAuth refresh | Connect via Tailscale SSH, run `claude auth login`, complete authorization | Depends on authentication flow |
 | Install dependencies | Use the coding agent or SSH to run the appropriate package manager | Depends on installation |
 | Tailscale failure | Connect through AWS Systems Manager Session Manager | Depends on SSM connectivity |
@@ -383,9 +407,9 @@ Avoid assigning broad AWS deployment permissions to the workstation instance rol
 
 ## 7. Backups and disaster recovery
 
-- Take automated daily EBS snapshots of the development volume, initially retaining them for 14 days.
+- Take automated daily EBS snapshots of the development volume, retaining them for 7 days.
 - Use AWS Data Lifecycle Manager (DLM), targeting the data volume by tag. AWS Backup adds vaults and plans that a single volume does not need.
-- DLM schedules run in UTC. Schedule the snapshot at 09:30 UTC, which is 2:30 AM MST and 3:30 AM MDT, so it always runs after the 2 AM Denver shutdown. Snapshots then come from a stopped volume and are consistent, unless a shutdown hold kept the instance running.
+- DLM schedules run in UTC. Schedule the snapshot at 09:30 UTC, which is 2:30 AM MST and 3:30 AM MDT, so it always runs after the 01:30 Denver shutdown. Snapshots then come from a stopped volume and are consistent, unless a shutdown hold kept the instance running.
 - Protect the root volume through reproducible bootstrap and, where necessary, root snapshots or AMIs.
 - Snapshots contain sensitive credentials and uncommitted work; encrypt them and restrict access.
 - Snapshots taken during active writes may be crash-consistent rather than application-consistent. Quiesce applications or take backups after a clean shutdown when practical.
@@ -419,38 +443,49 @@ ARM64 Linux shares an instruction-set architecture with Apple Silicon, but macOS
 
 ## 9. Estimated monthly costs
 
-Assumptions: `us-east-1`, 730 average hours per month, 15 active hours per day in the scheduled example, 80 GB total gp3 storage, one Secrets Manager secret, and the original specification's supplied pricing. These are estimates, not newly verified AWS quotes.
+Target: $30–50/month in normal use, and as little as possible while nobody is using it. The idle stop (4.5) is what makes this work: without it, a nightly stop alone leaves the instance running from whenever it was started until 01:30.
 
-| Resource | Unit rate | 24/7 | 15 hours/day |
-|---|---:|---:|---:|
-| EC2 t4g.large | $0.0672/hour | $49.06 | $30.66 |
-| Public IPv4 | $0.005/hour | $3.65 | $2.28 |
-| EBS gp3 (80 GB) | $0.08/GB-month | $6.40 | $6.40 |
-| Secrets Manager | $0.40/secret-month | $0.40 | $0.40 |
-| Lambda and Scheduler | Assumed within free usage | ~$0.00 | ~$0.00 |
-| Tailscale | Assumed eligible personal plan | $0.00 | $0.00 |
-| **Total** | | **$59.51** | **$39.74** |
+Assumptions: `us-east-1` on-demand prices as listed below (not re-quoted from AWS for this revision), 365/12 days per month, 20 GB root plus 40 GB data gp3, one Secrets Manager secret, and about 15 GB of snapshot data. Every scenario that uses the idle stop adds 0.8 hours a day for the 45-minute idle window plus up to 5 minutes for the timer.
 
-### Instance size comparison
+| Resource | Unit rate |
+|---|---:|
+| EC2 t4g.large | $0.0672/hour running |
+| Public IPv4 | $0.005/hour running |
+| EBS gp3 | $0.08/GB-month, running or stopped |
+| EBS snapshots | $0.05/GB-month of stored data |
+| Secrets Manager | $0.40/secret-month |
+| Lambda, Scheduler, DLM | Within free usage at this volume |
 
-| Instance | 24/7 | 15 hours/day |
-|---|---:|---:|
-| t4g.large | $59.51 | $39.74 |
-| t4g.xlarge | $108.56 | $70.40 |
+Fixed cost while stopped: **about $5.95/month** (60 GB of gp3 at $4.80, the secret at $0.40, snapshots at about $0.75).
 
-Estimated fixed cost when completely stopped: **$6.80/month**, consisting of 80 GB of provisioned EBS storage and one secret. Snapshot storage, API requests, additional monitoring, network transfer, excess CPU credits (see section 8), and taxes are excluded. An automatically assigned public IPv4 address is released when the instance stops; a separately allocated Elastic IP may continue to incur charges.
+| Usage | Running hours/month | EC2 | IPv4 | **Total** |
+|---|---:|---:|---:|---:|
+| Light: 3 hours of use a day | 116 | $7.77 | $0.58 | **$14.30** |
+| Workday: 8 hours a day | 268 | $17.99 | $1.34 | **$25.28** |
+| Heavy: 14 hours a day, agents working long runs | 450 | $30.25 | $2.25 | **$38.45** |
+| Nightly stop only, started at 9 AM (the old design) | 502 | $33.73 | $2.51 | **$42.19** |
+| 24/7, holds every night | 730 | $49.06 | $3.65 | **$58.66** |
+
+Excluded: excess CPU credit charges in Unlimited mode (section 8), data transfer, and taxes. An automatically assigned public IPv4 address is released when the instance stops; an Elastic IP would keep billing.
 
 Cost formula:
 
 ```text
 Monthly runtime hours = average daily runtime × 365 / 12
-Compute cost = monthly runtime hours × instance hourly rate
-IPv4 cost = monthly runtime hours × 0.005
-EBS cost = provisioned GB × 0.08
-Estimated total = compute + IPv4 + EBS + 0.40
+Total = runtime hours × (0.0672 + 0.005) + provisioned GB × 0.08 + snapshot GB × 0.05 + 0.40
 ```
 
-A nightly stop alone does not imply 15 active hours per day. Actual runtime depends on when the instance is started and stopped. Configure an initial AWS Budgets alert at $65/month, noting that a budget alert is not a hard spending cap.
+The budget is $40/month, with email alerts at 50%, 80%, and 100% of actual spend and at 100% of forecast. A budget alert is not a spending cap; the idle stop and the nightly stop are the controls.
+
+### Options considered and not taken
+
+| Option | Saving | Why not now |
+|---|---|---|
+| `t4g.medium` (4 GiB) | About half the EC2 line | Too little memory for Docker, a language server, and two agents at once; swap thrashing costs more time than it saves |
+| Spot | About 60% of the EC2 line | Interruptions kill running agents, and a persistent Spot request complicates the start/stop button |
+| No public IPv4 (IPv6 only, or NAT) | $0.005/hour | Tailscale, T3 Connect, and package mirrors need IPv4 egress; a NAT gateway costs far more |
+| Parameter Store instead of Secrets Manager | $0.40/month | CloudFormation can't create a SecureString parameter, so the token would have to be made by hand outside the stack |
+| A different provider (Hetzner, a home server) | Varies | Option A already covers the no-cloud case |
 
 ## 10. Proposed CDK repository structure
 
@@ -471,17 +506,26 @@ t3-cloud-workstation/
 ├── scripts/
 │   ├── bootstrap.sh
 │   ├── mount-storage.sh
-│   └── configure-tailscale.sh
+│   ├── install-system.sh
+│   ├── configure-tailscale.sh
+│   ├── install-user-tools.sh
+│   ├── idle-shutdown.sh
+│   └── install-idle-shutdown.sh
 ├── config/
 │   └── workstation-config.ts
 ├── test/
-│   └── workstation-stack.test.ts
+│   ├── workstation-stack.test.ts
+│   ├── power-controller-handler.test.ts
+│   ├── mount-storage.test.ts
+│   ├── idle-shutdown.test.ts
+│   ├── install-idle-shutdown.test.ts
+│   └── scripts-lint.test.ts
 ├── docs/
 │   ├── cloud-setup.md
+│   ├── first-deploy-log.md
 │   ├── ios-shortcuts.md
 │   └── disaster-recovery.md
 ├── cdk.json
-├── cdk.context.json
 ├── package.json
 ├── pnpm-lock.yaml
 ├── tsconfig.json
@@ -510,15 +554,15 @@ Keep the repository small and avoid unnecessary abstractions. Use TypeScript CDK
 ```yaml
 region: us-east-1
 availabilityZone: us-east-1a
-deployProfile: blk
+deployProfile: $AWS_PROFILE
 instanceType: t4g.large
 cpuCredits: unlimited          # AWS default for T4g
 architecture: arm64
 operatingSystem: ubuntu-24.04
 
 storage:
-  rootVolumeGb: 30
-  dataVolumeGb: 50
+  rootVolumeGb: 20
+  dataVolumeGb: 40
   encrypted: true
   retainDataVolume: true
 
@@ -535,14 +579,14 @@ access:
 
 power:
   nightlyShutdown: true
-  shutdownTime: "02:00"
+  shutdownTime: "01:30"        # 02:00 is skipped on the spring-forward night
   timezone: America/Denver
   allowShutdownOverride: true  # tag-based hold
 
 backup:
   enabled: true
   frequency: daily
-  retentionDays: 14
+  retentionDays: 7
   scheduleUtc: "09:30"
 
 budget:
@@ -552,24 +596,27 @@ budget:
 
 ## 13. Implementation checklist
 
-- [ ] Scaffold the TypeScript CDK repository and initialize Git.
-- [ ] Configure the target AWS account, region, and Availability Zone.
-- [ ] Resolve and pin the Ubuntu ARM64 AMI.
-- [ ] Define the dedicated VPC, public subnet, outbound-only security group, and SSM instance role.
-- [ ] Provision the instance, encrypted root disk, and independently retained data volume.
-- [ ] Implement safe first-time data volume initialization and repeatable mounting.
-- [ ] Implement the TypeScript Lambda power controller, secret, IAM policies, and Function URL.
-- [ ] Implement timezone-aware EventBridge Scheduler shutdown and an override mechanism.
-- [ ] Configure daily snapshot retention and the budget alert.
-- [ ] Implement idempotent OS bootstrap, toolchain installation, and T3 Code service configuration.
-- [ ] Add CDK assertion tests for network isolation, IAM scope, encryption, retention, and scheduling.
-- [ ] Run `cdk synth` and review `cdk diff` before deploying.
+- [x] Scaffold the TypeScript CDK repository and initialize Git.
+- [x] Configure the target region and Availability Zone (the account comes from `AWS_PROFILE`).
+- [x] Resolve and pin the Ubuntu ARM64 AMI.
+- [x] Define the dedicated VPC, public subnet, outbound-only security group, and SSM instance role.
+- [x] Provision the instance, encrypted root disk, and independently retained data volume.
+- [x] Implement safe first-time data volume initialization and repeatable mounting.
+- [x] Implement the TypeScript Lambda power controller, secret, IAM policies, and Function URL.
+- [x] Implement timezone-aware EventBridge Scheduler shutdown and an override mechanism.
+- [x] Implement the idle stop (4.5).
+- [x] Configure daily snapshot retention and the budget alerts.
+- [x] Implement idempotent OS bootstrap and toolchain installation, including the `t3` binary. T3 Connect enrollment stays manual (`docs/cloud-setup.md` step 5).
+- [x] Add CDK assertion tests for network isolation, IAM scope, encryption, retention, and scheduling.
+- [x] Write `docs/disaster-recovery.md` and `docs/ios-shortcuts.md`.
+- [x] Run `cdk synth`. Review `cdk diff` against the target account before deploying.
 - [ ] Deploy the stack and verify initial access via SSM Session Manager.
 - [ ] Enroll Tailscale, configure private access policies, and authenticate GitHub and Claude Code.
 - [ ] Verify current T3 Code pairing and mobile access procedures.
 - [ ] Configure phone shortcuts for start, stop, and status.
 - [ ] Test persistence across stop/start cycles and confirm no inbound ports are open.
 - [ ] Test instance replacement, snapshot restoration, and shutdown override behavior.
+- [ ] Verify each idle-stop signal on the instance, including whether a Tailscale SSH session shows in `loginctl`.
 - [ ] Measure startup time and watch real-world costs.
 
 ## 14. Remaining implementation risks and validation
@@ -578,14 +625,15 @@ budget:
 2. The EC2 instance and data volume must reside in the same Availability Zone (`us-east-1a`).
 3. Tailscale machine identity needs a deliberate re-enrollment process on replacement (5.1).
 4. T3 Code commands and state locations are confirmed from the docs and a MacBook install (5.2). The Linux systemd unit, `t3 service protect`, and T3 Connect reconnecting after replacement still need testing on the instance.
-5. Nightly shutdown can interrupt active coding agents. Normal EC2 stop/start does not preserve RAM or running processes.
+5. The nightly stop can interrupt active coding agents, and the idle stop can stop an agent that has been waiting for approval for 45 minutes. Normal EC2 stop/start does not preserve RAM or running processes; thread state on the data volume survives.
 6. Application readiness and disaster recovery durations are not guaranteed; the original 30-second startup and two-minute recovery estimates need measurement.
 7. Agent access to credentials, public Function URL invocation abuse, and backup access controls need to be considered before production use.
-8. The supplied cost assumptions must be checked against current AWS pricing before deployment.
+8. The cost rates in section 9 were not re-quoted from AWS in the 2026-12-04 revision; check them against current pricing before deployment.
+9. The idle stop trusts `t3 thread list --json` fields (`status`, `pendingBackgroundTasks`, `updatedAt`) seen in T3 0.1.13. A T3 update that renames them makes the T3 signal go quiet, and the instance then stops on the other signals alone.
 
 ## 15. Decisions
 
-All resolved 2026-12-02 and 2026-12-03. The rest of the spec reflects these answers.
+All resolved between 2026-12-02 and 2026-12-04. The rest of the spec reflects these answers.
 
 | # | Question | Recommendation | Why | Affects |
 |---|---|---|---|---|
@@ -594,12 +642,13 @@ All resolved 2026-12-02 and 2026-12-03. The rest of the spec reflects these answ
 | Q3 | What is the shutdown override mechanism? | **Resolved:** `POST ?action=hold&hours=N` writes a hold-until tag the scheduled stop respects | One extra Lambda action and two IAM actions; no new resources; expires on its own so a forgotten hold can't run up costs | 4.1, 4.3, 4.4 |
 | Q4 | Which T4g CPU credit mode: Unlimited or Standard? | **Resolved:** Unlimited (the default), no dedicated alarm | Zero configuration; the budget alert already catches extra charges | 8, 9 |
 | Q5 | Should the power controller confirm T3 Code readiness? | **Resolved:** no; `status` reports EC2 state, and the T3 Code app shows when the workstation is online | The T3 app already answers the question | 4.1, 11 |
+| Q6 | How does the design meet a $30–50/month target without paying for idle time? | **Resolved 2026-12-04:** an on-instance idle stop after 45 minutes, smaller volumes (20 + 40 GB), 7-day snapshots, and a $40 budget with early alerts. Stay on on-demand `t4g.large`. | The nightly-only design billed every evening after a short session. Spot and smaller instances were weighed and rejected (section 9). | 3.1, 4.5, 7, 9 |
 
 Settled during the 2026-12-02 review:
 
-- Deployment profile is `blk`. The CDK bootstrap stack already exists in that account in `us-east-1`.
+- The deploy profile comes from `AWS_PROFILE`; no profile name is committed. The target account must be CDK-bootstrapped in `us-east-1`.
 - Availability Zone is `us-east-1a`.
-- Root volume is 30 GB.
+- Root volume is 30 GB (cut to 20 GB, with a 40 GB data volume, in the 2026-12-04 cost review).
 - T3 Code is reached through T3 Connect (Q1); Tailscale carries SSH only and needs no operator permission.
 - Snapshots run through DLM at 09:30 UTC.
 - The OS stays on Ubuntu 24.04 LTS.

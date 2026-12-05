@@ -1,57 +1,185 @@
-# Option B: cloud workstation setup after deploy
+# Option B: deploy and set up the cloud workstation
 
-What to do once `cdk deploy` finishes. For the no-cloud alternative, see [Option A](local-host-setup.md). Bootstrap handles the machine itself; the steps here need your sign-in, so they stay manual.
+Every step from an empty AWS account to a workstation you drive from your phone, in the order it was first done on 2026-12-04. For the no-cloud alternative, see [Option A](local-host-setup.md). What happened on that first run, including the errors, is in [first-deploy-log.md](first-deploy-log.md).
 
-## 1. Check the bootstrap finished
+Bootstrap sets up the machine on its own. The steps here need a person: your approval to spend money, and your sign-ins to Tailscale, T3, GitHub, and Claude.
 
-Connect through Session Manager (needs the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) for the AWS CLI):
+Before you start, finish the README's [Prerequisites](../README.md#prerequisites): Node and pnpm, an AWS profile for an account that is CDK-bootstrapped in `us-east-1`, the AZ check, and a budget alert email.
 
-```bash
-aws ssm start-session --profile blk --region us-east-1 --target <InstanceId>
-```
-
-Then:
+## Step 1. Deploy
 
 ```bash
-sudo tail -n 50 /var/log/workstation-bootstrap.log
-cat /var/lib/workstation/bootstrap-complete   # timestamp when bootstrap finished
-findmnt /home/ubuntu                          # must show the data volume, not the root disk
+export AWS_PROFILE=<your-profile>
+pnpm cdk diff -c budgetEmail=<you@example.com> --no-change-set   # read-only; review before you spend money
+pnpm cdk deploy -c budgetEmail=<you@example.com>
 ```
 
-If bootstrap failed partway, fix the cause and run `sudo workstation-bootstrap`. Every step is safe to repeat.
+Leave out `-c budgetEmail=...` if you put it in `~/.cdk.json`. `--no-change-set` keeps the diff read-only; without it, CDK creates a CloudFormation change set.
 
-## 2. Enroll Tailscale
+The first deploy takes about 4 minutes. It creates 31 resources and prints four outputs; keep them:
+
+| Output | Used for |
+|---|---|
+| `InstanceId` | Session Manager, the console, and the AWS CLI |
+| `DataVolumeId` | Disaster recovery |
+| `PowerControllerUrl` | The phone buttons ([ios-shortcuts.md](ios-shortcuts.md)) |
+| `TokenSecretName` | Reading the power controller's token |
+
+Billing starts now. The instance boots straight away (CloudFormation can't create it stopped), runs bootstrap, and costs about $0.07 an hour while it runs. Stopped, the stack costs about $6 a month, mostly the two disks.
+
+## Step 2. Open a shell on the instance
+
+No SSH keys and no open ports: the first shell goes through AWS Session Manager. Two ways in:
+
+- **Browser, nothing to install.** In the EC2 console, select the instance, choose **Connect**, then the **Session Manager** tab, then **Connect**. Direct link: `https://us-east-1.console.aws.amazon.com/ec2/home?region=us-east-1#ConnectToInstance:instanceId=<InstanceId>`.
+- **Terminal.** Install the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), then `aws ssm start-session --region us-east-1 --target <InstanceId>`.
+
+The shell starts as `ssm-user`. Use `sudo` for root and `sudo -iu ubuntu` for the user that owns your work.
+
+An open Session Manager shell counts as activity, so the idle stop won't stop the instance under you.
+
+## Step 3. Check that bootstrap finished
+
+Bootstrap runs a few minutes after boot (about 2 minutes on the first run). In the shell:
+
+```bash
+grep '^\[' /var/log/workstation-bootstrap.log   # one line per stage; the last says "done"
+cat /var/lib/workstation/bootstrap-complete     # timestamp, only written when bootstrap finished
+findmnt /home/ubuntu                            # must show /dev/nvme1n1, the data volume, not the root disk
+systemctl list-timers workstation-idle-shutdown.timer
+```
+
+A good run ends with:
+
+```text
+[bootstrap] installing user tools
+...
+[install-user-tools] installing T3 Code
+[bootstrap] done. Next: sudo tailscale up --ssh, then T3 Connect, GitHub, and Claude Code (docs/cloud-setup.md steps 4-8)
+```
+
+If bootstrap failed partway, fix the cause and run `sudo workstation-bootstrap`. Every stage is safe to repeat. If it failed before the last stage, `workstation-bootstrap` doesn't exist yet; re-run the user data directly:
+
+```bash
+T=$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+curl -fsS -H "X-aws-ec2-metadata-token: $T" http://169.254.169.254/latest/user-data | sudo bash
+```
+
+## Step 4. Enroll Tailscale
+
+No auth key needed:
 
 ```bash
 sudo tailscale up --ssh
 ```
 
-Open the printed link and sign in. After this, `ssh ubuntu@<hostname>` works from any device on your tailnet, and you no longer need Session Manager.
-
-## 3. Sign in to GitHub and Claude Code
-
-As `ubuntu` (over Tailscale SSH, or `sudo -iu ubuntu` in a Session Manager shell):
+It prints a login link. Open it on any device, sign in to your Tailscale account, and approve the machine. Check with:
 
 ```bash
-gh auth login
-claude auth login
+tailscale ip -4     # a 100.x.y.z address
+```
+
+After this, `ssh ubuntu@<tailscale-ip-or-hostname>` works from any device on your tailnet, and Session Manager becomes the fallback.
+
+Tailscale node keys expire after 180 days by default, and an expired key drops the instance off your tailnet. In the Tailscale admin console, open the machine's menu and choose **Disable key expiry** ([Tailscale docs](https://tailscale.com/kb/1028/key-expiry)). Session Manager still works if you forget.
+
+## Step 5. Sign in to T3 Connect
+
+As `ubuntu` (`sudo -iu ubuntu` in a Session Manager shell, or over Tailscale SSH):
+
+```bash
+t3 up --connect --no-lan --headless
+```
+
+The Linux installer puts `t3` in `~/.local/bin`. If a shell can't find it: `export PATH="$HOME/.local/bin:$PATH"`.
+
+`t3 up` installs the T3 Connect relay client, then prints a device link and code:
+
+```text
+Sign in to T3 Connect. Open on any device:
+  https://accounts.t3.codes/device?user_code=XXXX-XXXX
+Code: XXXX-XXXX
+Waiting for approval. Expires in 10 min. Ctrl+C cancels.
+```
+
+Open the link, sign in with your T3 account, and approve. It then installs the background service and checks that other devices can reach it.
+
+**Expect a DNS warning on the first run.** On 2026-12-04 the check failed right after sign-in:
+
+```text
+✕ T3 Connect is NOT reachable from other devices
+  The T3 Connect address resolves in public DNS, but this network's DNS still has an old cached answer that it does not exist.
+  Fix: Wait. The cached answer usually clears within about 30 minutes.
+```
+
+The new T3 Connect address had only just been created, and the VPC's DNS resolver still held its earlier "doesn't exist" answer. It cleared within about 10 minutes. Nothing to fix; recheck with:
+
+```bash
+t3 connect status   # good: "✓ Other devices can reach this machine · Tunnel connected"
+```
+
+If it still fails after 30 minutes, T3's [troubleshooting doc](https://github.com/pingdotgg/t3code/blob/main/docs/user/t3-connect-troubleshooting.md) says to run `t3 connect link`, then `t3 service restart`.
+
+## Step 6. Protect the T3 server from memory pressure
+
+```bash
+t3 service protect
+```
+
+It asks for sudo; the `ubuntu` user has passwordless sudo on Ubuntu cloud images. Two prompts:
+
+1. **"Also protect tailscaled and ssh so you can still reach this machine under memory pressure?"** Answer **y**. On a cloud machine those are your way in; if the kernel kills them, you're locked out until you stop and start the instance.
+2. **"Apply these settings?"** Answer **y**. It lists the systemd drop-in files it writes: memory reservations (about 3 GB in total, only enforced under pressure) and out-of-memory priorities that make the kernel kill agents before the server, Tailscale, or SSH.
+
+Half of those files live under `/etc/systemd`, on the root disk. If the instance is ever replaced, run `t3 service protect` again ([disaster-recovery.md](disaster-recovery.md)). Undo with `t3 service protect --undo`.
+
+## Step 7. Add the workstation on your phone and computers
+
+Sign in to the T3 app on each device with the same T3 account. The workstation appears as a new environment, but it isn't usable until you add it: tap **Add** (or **Enable**) on it on each device.
+
+Then, in T3's **Settings → Sharing & access**, turn on **Require approval for new devices**. Without it, anyone who signs in to your T3 account gets a shell on the workstation. Approve later devices with `t3 auth connect-device approve <code>`.
+
+## Step 8. Sign in to GitHub and Claude Code
+
+As `ubuntu`:
+
+```bash
+gh auth login       # GitHub.com, HTTPS, then the browser code
+claude auth login   # open the link and sign in
 ```
 
 Both credentials land in `/home/ubuntu`, on the data volume, so they survive stop/start and instance replacement.
 
-## 4. T3 Code
+## Step 9. Clone a project and run an agent
 
-Phase 3 will script this. Until then, as `ubuntu` over Tailscale SSH:
+Projects go in `~/projects/<name>`. The idle stop only checks T3 threads for projects in that folder.
 
 ```bash
-curl -fsSL https://t3.codes/install.sh | sh     # installs t3 in ~/.local/bin, on the data volume
-t3 up --connect --no-lan --headless              # T3 Connect + background service; open the printed URL and code
-t3 service protect                               # keeps agents from starving the server of memory; asks for sudo
-t3 status
+mkdir -p ~/projects && cd ~/projects
+gh repo clone <owner>/<repo>
 ```
 
-Then turn on "Require approval for new devices" and approve each phone or computer with `t3 auth connect-device approve <code>`. Sign in to T3 on those devices with the same account; the workstation shows up as an environment, as in [Option A step 5](local-host-setup.md#step-5-a-second-computer). Spec section 5.2 has the reasons for each flag.
+On your phone, open the project on the workstation and start a thread that runs `which node pnpm claude` and `node --version`. All of them should resolve to `~/.local/bin`. The T3 server process itself runs with a plain system `PATH`; the processes it starts get `~/.local/bin` and Node added (seen on the first deploy), and this thread is the check that agents get them too.
+
+## Step 10. Watch the idle stop
+
+Close every shell and leave the instance alone. About 45 minutes after the last sign of use, it stops itself. Every 5 minutes the check logs what it saw:
+
+```bash
+journalctl -u workstation-idle-shutdown.service -o cat | grep '^\[idle'
+```
+
+```text
+[idle-shutdown] in use: login session
+[idle-shutdown] idle for 5 of 45 minutes
+```
+
+A line like `[idle-shutdown] t3 thread list failed for /home/ubuntu/projects/<name> (exit 1): ...` means the check can't see T3 threads, so a long agent run that keeps the load low could be stopped under it. While an agent runs, the log should read `in use: T3 thread "<title>" in ...`.
+
+The instance shows `stopped` in the console, or from the power controller's `status` action. Start it again from the phone ([ios-shortcuts.md](ios-shortcuts.md)) or the console. Spec section 4.5 lists every signal the check watches.
+
+Before leaving a long agent run that might stop to ask for approval, hold the shutdown from your phone: `POST ?action=hold&hours=N` on the power controller.
 
 ## Updating the scripts later
 
-Changing anything in `scripts/` changes the instance's user data. On the next `cdk deploy`, CloudFormation **restarts** the instance (it does not replace it), so save your work first. The new scripts don't run on their own after that restart; run `sudo workstation-bootstrap` to apply them.
+Changing anything in `scripts/` changes the instance's user data. On the next `cdk deploy`, CloudFormation **restarts** the instance (it does not replace it, per the `UserData` row in the [AWS::EC2::Instance reference](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-ec2-instance.html)), so save your work first. CDK's diff labels the instance "may be replaced"; for a user-data change on an EBS-backed instance it is a restart. The new scripts don't run on their own after that restart: run `sudo workstation-bootstrap` to apply them.

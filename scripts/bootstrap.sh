@@ -5,6 +5,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export VOLUME_ID="${VOLUME_ID:?VOLUME_ID is required}"
+export IDLE_MINUTES="${IDLE_MINUTES:?IDLE_MINUTES is required}"
+export HOLD_TAG_KEY="${HOLD_TAG_KEY:?HOLD_TAG_KEY is required}"
 export DEBIAN_FRONTEND=noninteractive
 
 log() { echo "[bootstrap] $*"; }
@@ -22,6 +24,9 @@ bash "$HERE/configure-tailscale.sh"
 # The linger flag lives on the root disk, so set it on every new instance.
 loginctl enable-linger ubuntu
 
+log "installing the idle shutdown (${IDLE_MINUTES} minutes; 0 means off)"
+bash "$HERE/install-idle-shutdown.sh"
+
 log "installing user tools"
 sudo -u ubuntu -H bash "$HERE/install-user-tools.sh"
 
@@ -36,4 +41,4 @@ chmod 755 /usr/local/sbin/workstation-bootstrap
 
 mkdir -p /var/lib/workstation
 date -u +%Y-%m-%dT%H:%M:%SZ > /var/lib/workstation/bootstrap-complete
-log "done. Next: sudo tailscale up --ssh, then sign in to GitHub, Claude Code, and T3 Code (docs/cloud-setup.md)"
+log "done. Next: sudo tailscale up --ssh, then T3 Connect, GitHub, and Claude Code (docs/cloud-setup.md steps 4-8)"

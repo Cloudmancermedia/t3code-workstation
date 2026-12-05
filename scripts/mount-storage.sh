@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Mounts the retained data volume at /home/ubuntu.
-# Formats the volume only when blkid finds nothing on it; never touches an existing filesystem.
+# Formats the volume only when blkid's full probe finds no filesystem, partition table or
+# RAID/LUKS signature on it, so it never touches an existing filesystem. A new encrypted EBS
+# volume reads as pseudorandom bytes, not zeros, so the bytes themselves prove nothing.
 # Safe to run on every boot and after instance replacement.
 set -euo pipefail
 

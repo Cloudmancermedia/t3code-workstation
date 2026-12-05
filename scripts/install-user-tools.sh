@@ -47,3 +47,19 @@ if ! command -v claude >/dev/null; then
   log "installing Claude Code"
   curl -fsSL https://claude.ai/install.sh | bash
 fi
+
+# Stable paths for the Node tools. The PATH T3 gives its agents includes nvm's versioned bin
+# directory, which goes stale on every Node upgrade; ~/.local/bin does not. These links follow
+# the nvm default and are refreshed on every bootstrap run.
+node_bin="$(dirname "$(nvm which default)")"
+for tool in node npm npx corepack pnpm; do
+  if [ -x "$node_bin/$tool" ]; then
+    ln -sfn "$node_bin/$tool" "$HOME/.local/bin/$tool"
+  fi
+done
+
+# The T3 binary only. Signing in to T3 Connect needs a person (docs/cloud-setup.md step 5).
+if ! command -v t3 >/dev/null && [ ! -x "$HOME/.t3/bin/t3" ]; then
+  log "installing T3 Code"
+  curl -fsSL https://t3.codes/install.sh | sh
+fi
