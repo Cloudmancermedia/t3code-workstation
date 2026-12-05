@@ -17,6 +17,8 @@ Account details are left out: this repo is public.
 | ~22:40 | `t3 service protect` | Applied, with tailscaled and ssh protected |
 | ~22:44 | `t3 connect status` | `✓ Other devices can reach this machine · Tunnel connected · 4 connections · QUIC` |
 | ~22:45 | Phone and Mac | Workstation visible; had to tap Add/Enable on each device before it was usable |
+| ~23:00 | Session Manager shell closed | Left the instance alone |
+| by 00:37 | Instance stopped | EC2 state reason `Client.InstanceInitiatedShutdown`; CloudTrail shows no `StopInstances` call after 22:30, so neither the power controller nor the 01:30 schedule stopped it |
 
 ## Issue 1: bootstrap refused to format the new data volume (fixed)
 
@@ -70,9 +72,28 @@ Checking T3 Connect...
 ## Still to confirm
 
 - [ ] An agent thread on the workstation finds `node`, `pnpm`, and `claude` ([cloud-setup.md step 9](cloud-setup.md#step-9-clone-a-project-and-run-an-agent)).
-- [ ] The idle stop actually stops the instance after 45 quiet minutes ([step 10](cloud-setup.md#step-10-watch-the-idle-stop)).
+- [ ] The idle stop actually stops the instance after 45 quiet minutes ([step 10](cloud-setup.md#step-10-watch-the-idle-stop)). The instance shut itself down with no API stop call, which fits the idle stop; confirm from its log on the next boot (below).
 - [ ] A Tailscale SSH login counts as activity (needs a device with Tailscale).
 - [ ] The T3 Connect DNS warning is gone from `t3 status`, and doesn't return after a stop and start (issue 2).
 - [ ] Whether AWS Budgets sends a confirmation email to the alert address.
 - [ ] The power controller from the phone: start, stop, status, hold ([ios-shortcuts.md](ios-shortcuts.md)).
 - [ ] Disaster recovery, never run ([disaster-recovery.md](disaster-recovery.md)).
+
+## Picking this up again
+
+Where it stands: the stack is deployed and the instance is **stopped**, costing about $6 a month. Steps 1–7 of [cloud-setup.md](cloud-setup.md) are done. Steps 8–9 (GitHub and Claude sign-in, the first project and agent thread) are not confirmed. The code is on the local branch `feat/cloud-hardening`, not pushed.
+
+1. **Start the instance.** From the console (**Instance state → Start instance**), or the power controller's `start` action. The idle stop gives every fresh boot a full 45 minutes.
+2. **Open a shell:** browser Session Manager ([cloud-setup.md step 2](cloud-setup.md#step-2-open-a-shell-on-the-instance)), then `sudo -iu ubuntu`.
+3. **Confirm the idle stop stopped it.** The journal from the previous boot is still on the root disk:
+
+   ```bash
+   sudo journalctl -b -1 -u workstation-idle-shutdown.service -o cat | grep '^\[idle' | tail -5
+   ```
+
+   The last line should read `[idle-shutdown] idle for 45 minutes; stopping the instance` (or a number above 45). Copy it into the timeline above with its time (drop `-o cat` to see times).
+4. **Recheck T3 Connect after a stop and start** (issue 2): `t3 status` and `t3 connect status`. Note whether the DNS warning comes back.
+5. **Continue at [cloud-setup.md step 8](cloud-setup.md#step-8-sign-in-to-github-and-claude-code):** `gh auth login`, `claude auth login`, clone a project into `~/projects`, and run the agent check from the phone.
+6. **Tick off the rest of "Still to confirm"**, then decide whether to push the branch and open a PR.
+
+To redeploy from the laptop, `pnpm` must be on your `PATH` (README prerequisites): CDK's bundler calls it directly, so `corepack pnpm cdk ...` alone fails with `pnpm: command not found`.
