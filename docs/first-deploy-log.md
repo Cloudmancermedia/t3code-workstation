@@ -73,6 +73,7 @@ Checking T3 Connect...
 
 - [ ] An agent thread on the workstation finds `node`, `pnpm`, and `claude` ([cloud-setup.md step 9](cloud-setup.md#step-9-clone-a-project-and-run-an-agent)).
 - [ ] The idle stop actually stops the instance after 45 quiet minutes ([step 10](cloud-setup.md#step-10-watch-the-idle-stop)). The instance shut itself down with no API stop call, which fits the idle stop; confirm from its log on the next boot (below).
+- [ ] The idle check sees T3 threads: while an agent runs, its log shows `in use: T3 thread ...`, and no `t3 thread list failed` lines. The check runs `t3` as root through `runuser`, without the `ubuntu` user's session; this hasn't been seen working yet.
 - [ ] A Tailscale SSH login counts as activity (needs a device with Tailscale).
 - [ ] The T3 Connect DNS warning is gone from `t3 status`, and doesn't return after a stop and start (issue 2).
 - [ ] Whether AWS Budgets sends a confirmation email to the alert address.
@@ -81,7 +82,7 @@ Checking T3 Connect...
 
 ## Picking this up again
 
-Where it stands: the stack is deployed and the instance is **stopped**, costing about $6 a month. Steps 1–7 of [cloud-setup.md](cloud-setup.md) are done. Steps 8–9 (GitHub and Claude sign-in, the first project and agent thread) are not confirmed. The code is on the local branch `feat/cloud-hardening`, not pushed.
+Where it stands: the stack is deployed and the instance is **stopped**, costing about $6 a month. Steps 1–7 of [cloud-setup.md](cloud-setup.md) are done. Steps 8–9 (GitHub and Claude sign-in, the first project and agent thread) are not confirmed. The code is on the branch `feat/cloud-hardening`, in draft PR #1.
 
 1. **Start the instance.** From the console (**Instance state → Start instance**), or the power controller's `start` action. The idle stop gives every fresh boot a full 45 minutes.
 2. **Open a shell:** browser Session Manager ([cloud-setup.md step 2](cloud-setup.md#step-2-open-a-shell-on-the-instance)), then `sudo -iu ubuntu`.
@@ -93,7 +94,8 @@ Where it stands: the stack is deployed and the instance is **stopped**, costing 
 
    The last line should read `[idle-shutdown] idle for 45 minutes; stopping the instance` (or a number above 45). Copy it into the timeline above with its time (drop `-o cat` to see times).
 4. **Recheck T3 Connect after a stop and start** (issue 2): `t3 status` and `t3 connect status`. Note whether the DNS warning comes back.
-5. **Continue at [cloud-setup.md step 8](cloud-setup.md#step-8-sign-in-to-github-and-claude-code):** `gh auth login`, `claude auth login`, clone a project into `~/projects`, and run the agent check from the phone.
-6. **Tick off the rest of "Still to confirm"**, then decide whether to push the branch and open a PR.
+5. **Put the reviewed idle check on the instance.** The deployed instance runs the idle check from before the PR review, which counted a recent thread update from each check rather than from the update (stopping near 90 minutes, not 45) and never matched Session Manager processes. From the laptop, `pnpm cdk deploy`; a script change restarts the instance, so save your work first ([cloud-setup.md](cloud-setup.md#updating-the-scripts-later)). Then on the instance, `sudo workstation-bootstrap`.
+6. **Continue at [cloud-setup.md step 8](cloud-setup.md#step-8-sign-in-to-github-and-claude-code):** `gh auth login`, `claude auth login`, clone a project into `~/projects`, and run the agent check from the phone.
+7. **Tick off the rest of "Still to confirm"**, then mark PR #1 ready.
 
 To redeploy from the laptop, `pnpm` must be on your `PATH` (README prerequisites): CDK's bundler calls it directly, so `corepack pnpm cdk ...` alone fails with `pnpm: command not found`.

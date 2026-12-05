@@ -43,6 +43,8 @@ export const workstationConfig: WorkstationConfig = {
   instanceType: 't4g.large',
   // ubuntu-noble-24.04-arm64-server-20261203
   amiId: 'ami-04766a25e3caffdc1',
+  // For new stacks. EBS volumes can't shrink, so a stack first deployed with larger sizes
+  // (30 and 50 GB before 2026-12-04) must keep them.
   rootVolumeGb: 20,
   dataVolumeGb: 40,
   // 01:30 happens every night; 02:00 doesn't exist on the spring-forward night.

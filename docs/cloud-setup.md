@@ -174,6 +174,8 @@ journalctl -u workstation-idle-shutdown.service -o cat | grep '^\[idle'
 [idle-shutdown] idle for 5 of 45 minutes
 ```
 
+A line like `[idle-shutdown] t3 thread list failed for /home/ubuntu/projects/<name> (exit 1): ...` means the check can't see T3 threads, so a long agent run that keeps the load low could be stopped under it. While an agent runs, the log should read `in use: T3 thread "<title>" in ...`.
+
 The instance shows `stopped` in the console, or from the power controller's `status` action. Start it again from the phone ([ios-shortcuts.md](ios-shortcuts.md)) or the console. Spec section 4.5 lists every signal the check watches.
 
 Before leaving a long agent run that might stop to ask for approval, hold the shutdown from your phone: `POST ?action=hold&hours=N` on the power controller.

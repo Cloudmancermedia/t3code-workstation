@@ -286,18 +286,19 @@ A systemd timer runs `scripts/idle-shutdown.sh` as root every 5 minutes. Each ru
 | Signal | How it's read |
 |---|---|
 | A T3 thread is running, has pending background tasks, or was updated inside the window | `t3 thread list --json --project <dir>` as `ubuntu`, for each directory under `~/projects` |
-| Someone is logged in | `loginctl list-sessions`, plus any `ssm-session-worker` process for Session Manager |
+| Someone is logged in | `loginctl list-sessions`, plus any `ssm-session-worker` process for Session Manager (matched with `pgrep -f`; the kernel cuts process names to 15 characters) |
 | The machine is busy | 5-minute load average at or above 0.5 |
 | A shutdown hold is active | The hold tag, read from instance metadata (instance metadata tags are enabled), so the instance role needs no EC2 permissions |
 
-Any signal resets the idle clock. Once the clock is older than the window, the script runs `systemctl poweroff`; the instance's shutdown behaviour is `stop`, so both volumes stay. The clock lives in `/run`, which starts empty on every boot, so a fresh start always gets the full window.
+Any signal resets the idle clock to now, except a thread that only counts because of a recent update: that sets the clock to the update's own time, so a thread last touched at 10:00 lets the instance stop at 10:45, not 45 minutes after the last check that saw it. The clock never moves backwards. Once the clock is older than the window, the script runs `systemctl poweroff`; the instance's shutdown behaviour is `stop`, so both volumes stay. The clock lives in `/run`, which starts empty on every boot, so a fresh start always gets the full window.
 
 Trade-offs:
 
 - Projects outside `~/projects` are invisible to the T3 check. Keep projects there, or rely on the other signals.
 - An agent waiting for approval stops updating its thread. After 45 minutes it looks idle, and the instance stops. Its state is on the data volume, so the thread resumes after a start. Use `hold` before walking away from a long run that might ask for approval.
 - Whether a Tailscale SSH session registers with logind is not yet verified; check it in the Phase 4 validation. Until then, a load average or a T3 thread covers most SSH use.
-- A failed T3 query counts as no activity, so a broken T3 server can't keep the instance running forever.
+- A failed T3 query counts as no activity, so a broken T3 server can't keep the instance running forever. Each failure is logged (`t3 thread list failed for <dir>`), because a T3 server the root-run check can't reach looks exactly like an idle one.
+- A thread whose `updatedAt` won't parse loses only that signal; its status and background tasks still count.
 
 ## 5. Software and OS environment
 

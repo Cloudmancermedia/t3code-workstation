@@ -29,7 +29,14 @@ const STUBS: Record<string, string> = {
       *) exit 7 ;;
     esac`,
   loginctl: `[ -f "$STATE/sessions" ] && cat "$STATE/sessions"; exit 0`,
-  pgrep: `[ -f "$STATE/ssm" ]`,
+  // Like Linux: -x matches the 15-character comm, -f the full command line.
+  pgrep: `
+    [ -f "$STATE/ssm" ] || exit 1
+    case "$1" in
+      -x) [ "$2" = ssm-session-wor ] ;;
+      -f) case "/usr/bin/ssm-session-worker ssm-user-abc i-0abc" in *"$2"*) exit 0 ;; esac; exit 1 ;;
+      *) exit 1 ;;
+    esac`,
   systemctl: `echo "systemctl $*" >> "$STATE/calls"`,
 };
 
@@ -121,16 +128,59 @@ describe('idle-shutdown.sh', () => {
   });
 
   test.each([
-    ['a running thread', { status: 'running', pendingBackgroundTasks: [], updatedAt: iso(NOW - 3 * 3600) }],
-    ['a pending background task', { status: 'idle', pendingBackgroundTasks: [{ id: 'b1' }], updatedAt: iso(NOW - 3 * 3600) }],
-    ['a thread updated inside the idle window', { status: 'idle', pendingBackgroundTasks: [], updatedAt: iso(NOW - 10 * 60) }],
-  ])('counts %s as activity', (_label, thread) => {
+    ['a running thread', { status: 'running', pendingBackgroundTasks: [], updatedAt: iso(NOW - 3 * 3600) }, NOW],
+    ['a pending background task', { status: 'idle', pendingBackgroundTasks: [{ id: 'b1' }], updatedAt: iso(NOW - 3 * 3600) }, NOW],
+    ['a thread updated inside the idle window', { status: 'idle', pendingBackgroundTasks: [], updatedAt: iso(NOW - 10 * 60) }, NOW - 10 * 60],
+  ])('counts %s as activity', (_label, thread, expected) => {
     const env = setup({ lastActive: IDLE_SINCE });
     addProject(env, 'quiet', [quietThread]);
     addProject(env, 'busy', [thread]);
     run(env);
     expect(poweredOff(env)).toBe(false);
+    expect(lastActive(env)).toBe(expected);
+  });
+
+  test('a recent update starts the idle clock at its own time, not at each check', () => {
+    // Updated 46 minutes ago: a check 5 minutes earlier saw it inside the window, but the
+    // instance must still stop 45 minutes after the update, not 45 minutes after that check.
+    const env = setup({ lastActive: IDLE_SINCE - 3600 });
+    addProject(env, 'app', [{ status: 'idle', pendingBackgroundTasks: [], updatedAt: iso(IDLE_SINCE) }]);
+    run(env, { NOW: String(NOW - 5 * 60) });
+    expect(poweredOff(env)).toBe(false);
+    run(env);
+    expect(poweredOff(env)).toBe(true);
+  });
+
+  test('a running thread wins over a recently updated one in another project', () => {
+    const env = setup({ lastActive: IDLE_SINCE });
+    addProject(env, 'a-recent', [{ status: 'idle', pendingBackgroundTasks: [], updatedAt: iso(NOW - 10 * 60) }]);
+    addProject(env, 'b-busy', [{ status: 'running', pendingBackgroundTasks: [], updatedAt: iso(NOW - 3 * 3600) }]);
+    run(env);
     expect(lastActive(env)).toBe(NOW);
+  });
+
+  test('an older thread update does not move the idle clock back', () => {
+    const env = setup({ lastActive: NOW - 2 * 60 });
+    addProject(env, 'app', [{ status: 'idle', pendingBackgroundTasks: [], updatedAt: iso(NOW - 10 * 60) }]);
+    run(env);
+    expect(lastActive(env)).toBe(NOW - 2 * 60);
+  });
+
+  test('one unparseable timestamp does not hide a running thread', () => {
+    const env = setup({ lastActive: IDLE_SINCE });
+    addProject(env, 'app', [
+      { status: 'idle', pendingBackgroundTasks: [], updatedAt: '2026-12-04T15:00:00+00:00' },
+      { status: 'running', pendingBackgroundTasks: [] },
+    ]);
+    run(env);
+    expect(poweredOff(env)).toBe(false);
+  });
+
+  test('logs a failed T3 query instead of hiding it', () => {
+    const env = setup({ lastActive: IDLE_SINCE });
+    addProject(env, 'scratch', null);
+    const res = run(env);
+    expect(res.stdout + res.stderr).toMatch(/\[idle-shutdown\] t3 thread list failed for .*scratch \(exit 1\): not a project/);
   });
 
   test('asks T3 about every directory under PROJECTS_DIR, as the ubuntu user', () => {
