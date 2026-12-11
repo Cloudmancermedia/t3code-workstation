@@ -18,7 +18,8 @@ Account details are left out: this repo is public.
 | ~22:44 | `t3 connect status` | `✓ Other devices can reach this machine · Tunnel connected · 4 connections · QUIC` |
 | ~22:45 | Phone and Mac | Workstation visible; had to tap Add/Enable on each device before it was usable |
 | ~23:00 | Session Manager shell closed | Left the instance alone |
-| by 00:37 | Instance stopped | EC2 state reason `Client.InstanceInitiatedShutdown`; CloudTrail shows no `StopInstances` call after 22:30, so neither the power controller nor the 01:30 schedule stopped it |
+| 23:51 | Idle stop | `[idle-shutdown] idle for 50 minutes; stopping the instance`, from the previous boot's journal, read on 2026-12-11. EC2 state reason `Client.InstanceInitiatedShutdown`, and CloudTrail shows no `StopInstances` call |
+| 2026-12-11 17:55 | `cdk deploy` with the review fixes | The instance was stopped; CloudFormation updated the user data and **started** it. Then `sudo workstation-bootstrap` over Run Command put the new idle check in `/opt/workstation/idle-shutdown.sh` |
 
 ## Issue 1: bootstrap refused to format the new data volume (fixed)
 
@@ -72,7 +73,7 @@ Checking T3 Connect...
 ## Still to confirm
 
 - [ ] An agent thread on the workstation finds `node`, `pnpm`, and `claude` ([cloud-setup.md step 9](cloud-setup.md#step-9-clone-a-project-and-run-an-agent)).
-- [ ] The idle stop actually stops the instance after 45 quiet minutes ([step 10](cloud-setup.md#step-10-watch-the-idle-stop)). The instance shut itself down with no API stop call, which fits the idle stop; confirm from its log on the next boot (below).
+- [x] The idle stop actually stops the instance after 45 quiet minutes ([step 10](cloud-setup.md#step-10-watch-the-idle-stop)). Its log on 2026-12-04 counted down from 23 to 44 minutes, five minutes apart, then stopped at 50 (the 5-minute timer adds up to 5).
 - [ ] The idle check sees T3 threads: while an agent runs, its log shows `in use: T3 thread ...`, and no `t3 thread list failed` lines. The check runs `t3` as root through `runuser`, without the `ubuntu` user's session; this hasn't been seen working yet.
 - [ ] A Tailscale SSH login counts as activity (needs a device with Tailscale).
 - [ ] The T3 Connect DNS warning is gone from `t3 status`, and doesn't return after a stop and start (issue 2).
@@ -82,7 +83,7 @@ Checking T3 Connect...
 
 ## Picking this up again
 
-Where it stands: the stack is deployed and the instance is **stopped**, costing about $6 a month. Steps 1–7 of [cloud-setup.md](cloud-setup.md) are done. Steps 8–9 (GitHub and Claude sign-in, the first project and agent thread) are not confirmed. The code is on the branch `feat/cloud-hardening`, in draft PR #1.
+Where it stands (2026-12-11): the stack runs the reviewed scripts. Steps 1–7 of [cloud-setup.md](cloud-setup.md) are done, and resume steps 1, 3 and 5 below were done on 2026-12-11. Steps 8–9 (GitHub and Claude sign-in, the first project and agent thread) are not confirmed. The code is on the branch `feat/cloud-hardening`, in draft PR #1.
 
 1. **Start the instance.** From the console (**Instance state → Start instance**), or the power controller's `start` action. The idle stop gives every fresh boot a full 45 minutes.
 2. **Open a shell:** browser Session Manager ([cloud-setup.md step 2](cloud-setup.md#step-2-open-a-shell-on-the-instance)), then `sudo -iu ubuntu`.
