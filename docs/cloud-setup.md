@@ -2,7 +2,7 @@
 
 Every step from an empty AWS account to a workstation you drive from your phone, in the order it was first done on 2026-12-04. For the no-cloud alternative, see [Option A](local-host-setup.md). What happened on that first run, including the errors, is in [first-deploy-log.md](first-deploy-log.md).
 
-Bootstrap sets up the machine on its own. The steps here need a person: your approval to spend money, and your sign-ins to Tailscale, T3, GitHub, and Claude.
+Bootstrap sets up the machine on its own. The steps here need a person: your approval to spend money, and your sign-ins to T3, GitHub, and Claude, plus Tailscale if you want plain SSH (optional, [step 4](#step-4-optional-enroll-tailscale-for-ssh)).
 
 Before you start, finish the README's [Prerequisites](../README.md#prerequisites): Node and pnpm, an AWS profile for an account that is CDK-bootstrapped in `us-east-1`, the AZ check, and a budget alert email.
 
@@ -65,7 +65,9 @@ T=$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metad
 curl -fsS -H "X-aws-ec2-metadata-token: $T" http://169.254.169.254/latest/user-data | sudo bash
 ```
 
-## Step 4. Enroll Tailscale
+## Step 4 (optional). Enroll Tailscale for SSH
+
+Skip this step unless you want plain SSH, for example from a terminal app on your phone, `scp`, or an editor's remote-SSH mode. Nothing else uses Tailscale: the T3 app reaches the box through T3 Connect (step 5), and Session Manager gives you a shell without it. Bootstrap installs Tailscale either way; until you enroll, it does nothing.
 
 No auth key needed:
 
@@ -79,7 +81,7 @@ It prints a login link. Open it on any device, sign in to your Tailscale account
 tailscale ip -4     # a 100.x.y.z address
 ```
 
-After this, `ssh ubuntu@<tailscale-ip-or-hostname>` works from any device on your tailnet, and Session Manager becomes the fallback.
+After this, `ssh ubuntu@<tailscale-ip>` works from any device on your tailnet with Tailscale turned on. Tailscale SSH checks who you are by your tailnet identity, so there's no password or key to set up. Phone steps: [Getting in from your phone](#getting-in-from-your-phone-when-something-breaks).
 
 Tailscale node keys expire after 180 days by default, and an expired key drops the instance off your tailnet. In the Tailscale admin console, open the machine's menu and choose **Disable key expiry** ([Tailscale docs](https://tailscale.com/kb/1028/key-expiry)). Session Manager still works if you forget.
 
@@ -214,7 +216,7 @@ The workstation holds your GitHub token and your Claude sign-in, and every agent
 |---|---|---|
 | AWS Session Manager | Anyone who can start a session in the AWS account, as root | MFA on the account; keep the account to yourself |
 | T3 Connect | Anyone signed in to your T3 account | MFA or a passkey on the T3 account, and **Require approval for new devices** ([step 7](#step-7-add-the-workstation-on-your-phone-and-computers)) on every environment |
-| Tailscale SSH | Anyone on your tailnet | Don't share the tailnet, or limit SSH in its access rules |
+| Tailscale SSH, if you enrolled it | Anyone on your tailnet | Don't share the tailnet, or limit SSH in its access rules |
 
 The daily snapshots of the data volume also copy the token. Anyone in the AWS account who can make a volume from a snapshot can read it, which is one more reason the AWS account is the thing to secure.
 
@@ -254,7 +256,13 @@ Because IMDSv2's hop limit is 1, Docker containers on the box can't use the role
 Try these in order. Each one needs less of the box to be working than the one before.
 
 1. **T3 terminal.** In the T3 app, open a terminal on the workstation. Needs the T3 server and the T3 Connect tunnel.
-2. **Tailscale SSH.** Install the Tailscale app and an SSH client (for example Termius or Blink) on the phone, turn Tailscale on, then `ssh ubuntu@<tailscale-hostname>`. Needs `tailscaled` and `sshd`, which [step 6](#step-6-protect-the-t3-server-from-memory-pressure) protects from the out-of-memory killer, but not T3.
+2. **Tailscale SSH (optional, if you did [step 4](#step-4-optional-enroll-tailscale-for-ssh)).** A real terminal on the phone, without the AWS app. Needs `tailscaled` and `sshd`, which [step 6](#step-6-protect-the-t3-server-from-memory-pressure) protects from the out-of-memory killer, but not T3. One-time setup:
+   1. Install the Tailscale app, sign in to the same tailnet as the box, and turn it on. Leave it on whenever you SSH: the box's `100.x.y.z` address is reachable only over the tailnet. In the app's machine list, copy the workstation's IPv4 address. The IP works whether or not MagicDNS is on; the machine name works too if it is.
+   2. Install [Termius](https://termius.com/) (the free tier is enough). You don't need a Termius account; skip its sign-in.
+   3. In Termius, add a new host. Address: the `100.x.y.z` IP. Username: `ubuntu`. Leave the password and key empty. Save.
+   4. Tap the host to connect, and accept the host key the first time. If your tailnet's access rules use check mode, the terminal prints a link to approve first. Run `whoami`; it prints `ubuntu`.
+
+   Any SSH app works the same way (Blink, for example). An SSH session shows up as a login session, which the idle stop counts as activity.
 3. **Session Manager from the phone.** In the [AWS Console mobile app](https://aws.amazon.com/console/mobile/), open EC2, select the instance, and start a Session Manager session; the console link from [step 2](#step-2-open-a-shell-on-the-instance) in a mobile browser also works. Run `sudo -iu ubuntu` to work as the normal user. It's cramped, but it needs only the SSM agent and works when Tailscale and T3 are both down.
 4. **Stop and start.** From the power controller's phone buttons ([ios-shortcuts.md](ios-shortcuts.md)) or the console. A stop and start clears most hangs, and the data volume keeps your work.
 
@@ -270,7 +278,7 @@ aws ec2 describe-snapshots --owner-ids self --filters Name=volume-id,Values=<Dat
 aws ec2 delete-snapshot --snapshot-id <snap-id>                               # once per snapshot
 ```
 
-Also revoke the GitHub sign-in ([Securing the workstation](#securing-the-workstation)), remove the machine from the Tailscale admin console, and remove the environment from T3.
+Also revoke the GitHub sign-in ([Securing the workstation](#securing-the-workstation)), remove the machine from the Tailscale admin console if you enrolled it, and remove the environment from T3.
 
 ## Updating the scripts later
 

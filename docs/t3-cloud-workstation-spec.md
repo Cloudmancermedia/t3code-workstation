@@ -296,7 +296,7 @@ Trade-offs:
 
 - Projects outside `~/projects` are invisible to the T3 check. Keep projects there, or rely on the other signals.
 - An agent waiting for approval stops updating its thread. After 45 minutes it looks idle, and the instance stops. Its state is on the data volume, so the thread resumes after a start. Use `hold` before walking away from a long run that might ask for approval.
-- Whether a Tailscale SSH session registers with logind is not yet verified; check it in the Phase 4 validation. Until then, a load average or a T3 thread covers most SSH use.
+- A Tailscale SSH session registers with logind (seen on 2026-12-11 as an `ubuntu` session on `pts/1`), so the login-session signal covers it.
 - A failed T3 query counts as no activity, so a broken T3 server can't keep the instance running forever. Each failure is logged (`t3 thread list failed for <dir>`), because a T3 server the root-run check can't reach looks exactly like an idle one.
 - A thread whose `updatedAt` won't parse loses only that signal; its status and background tasks still count.
 
@@ -318,7 +318,7 @@ Example initial enrollment:
 sudo tailscale up --ssh
 ```
 
-Tailscale carries SSH only, so it does not need the `--operator=ubuntu` permission, MagicDNS, or HTTPS certificates. Those are needed only for T3 Code's Tailscale Serve mode, which this design does not use.
+Tailscale is optional (decided 2026-12-11): T3 Connect and Session Manager cover remote use without it, so enroll it only for plain SSH. Bootstrap still installs the daemon. Tailscale carries SSH only, so it does not need the `--operator=ubuntu` permission, MagicDNS, or HTTPS certificates. Those are needed only for T3 Code's Tailscale Serve mode, which this design does not use.
 
 Tailscale's machine identity is stored outside the user's home directory, at `/var/lib/tailscale/tailscaled.state` on the root disk. It survives stop and start but not instance replacement. Recommended approach: re-enroll a replacement instance by hand through Session Manager, as part of the runbook in 3.1. An auth key stored in Secrets Manager would not work for unattended re-enrollment, because Tailscale auth keys expire after at most 90 days. Do not run two machines concurrently with the same copied identity.
 

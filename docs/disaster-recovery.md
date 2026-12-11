@@ -21,7 +21,7 @@ aws ssm start-session --target "$INSTANCE"
 sudo workstation-bootstrap
 ```
 
-If Tailscale lost its identity, re-enroll with `sudo tailscale up --ssh` ([cloud-setup.md step 4](cloud-setup.md#step-4-enroll-tailscale)).
+If you use Tailscale and it lost its identity, re-enroll with `sudo tailscale up --ssh` ([cloud-setup.md step 4](cloud-setup.md#step-4-optional-enroll-tailscale-for-ssh)).
 
 ## 2. Get a file back from a snapshot
 
@@ -65,7 +65,7 @@ Needed for an AMI change, or when the instance itself is lost. CloudFormation ca
 3. Turn off termination protection, which otherwise blocks the replacement: `aws ec2 modify-instance-attribute --instance-id "$INSTANCE" --no-disable-api-termination`.
 4. Make the change (for example, a new `amiId` in `config/workstation-config.ts`), run `pnpm cdk diff`, and confirm it replaces the instance and the volume attachment, and nothing else. Deploy.
 5. The new instance boots, attaches the volume, and runs bootstrap, which finds the existing filesystem and mounts it. Check with `findmnt /home/ubuntu` over Session Manager.
-6. Re-enroll Tailscale (`sudo tailscale up --ssh`), then remove the old machine from the Tailscale admin console.
+6. If you use Tailscale, re-enroll it (`sudo tailscale up --ssh`), then remove the old machine from the Tailscale admin console.
 7. Run `t3 service protect` again as `ubuntu`. Half of its drop-ins live under `/etc/systemd`, on the root disk, so a new instance doesn't have them.
 8. Open T3 on your phone. The T3 Connect identity lives in `~/.t3` on the data volume, so the workstation should come back without re-enrolling. If it doesn't, run [cloud-setup.md step 5](cloud-setup.md#step-5-sign-in-to-t3-connect) again.
 
