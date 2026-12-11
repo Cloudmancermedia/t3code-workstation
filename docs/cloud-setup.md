@@ -141,14 +141,32 @@ Then, in T3's **Settings → Sharing & access**, turn on **Require approval for 
 
 ## Step 8. Sign in to GitHub and Claude Code
 
-As `ubuntu`:
+As `ubuntu`, in a Session Manager shell. Use Session Manager rather than a T3 terminal for this: a Session Manager shell counts as activity for the idle stop, and a T3 terminal hasn't been checked.
 
 ```bash
-gh auth login       # GitHub.com, HTTPS, then the browser code
-claude auth login   # open the link and sign in
+gh auth login
 ```
 
-Both credentials land in `/home/ubuntu`, on the data volume, so they survive stop/start and instance replacement.
+The answers used on 2026-12-11:
+
+| Prompt | Answer | Why |
+|---|---|---|
+| Where do you use GitHub? | **GitHub.com** | "Other" is for a self-hosted GitHub Enterprise server |
+| Preferred protocol for Git operations? | **HTTPS** | `gh` hands Git the token; no SSH key to create and register |
+| Authenticate Git with your GitHub credentials? | **Yes** | Makes `gh` Git's credential helper, so `git push` doesn't ask for a password |
+| How would you like to authenticate? | **Login with a web browser** | It prints a one-time code. No browser opens on the instance: enter the code at <https://github.com/login/device> on your phone or laptop |
+
+Check with `gh auth status`: it should show `✓ Logged in to github.com account <you>` and `Git operations protocol: https`.
+
+```bash
+claude auth login
+```
+
+Open the link it prints, sign in, and paste back the code if the page shows one. Check with `claude auth status`: `"loggedIn": true`.
+
+**Sign in with the Claude account you want this box to have.** Claude Code brings in the connectors (MCP servers) set up on that claude.ai account. On the first deploy, signing in with a work account put 38 of them on the box, including that workspace's Gmail, Slack, Drive and Linear, with no further login. `claude mcp list` shows what the box can reach. To switch accounts: `claude auth logout`, then `claude auth login`.
+
+Both credentials land in `/home/ubuntu`, on the data volume, so they survive stop/start and instance replacement. `gh` stores its token in a plain file (`~/.config/gh/hosts.yml`), because the instance has no keyring; see [Securing the workstation](#securing-the-workstation).
 
 ## Step 9. Clone a project and run an agent
 
@@ -179,6 +197,41 @@ A line like `[idle-shutdown] t3 thread list failed for /home/ubuntu/projects/<na
 The instance shows `stopped` in the console, or from the power controller's `status` action. Start it again from the phone ([ios-shortcuts.md](ios-shortcuts.md)) or the console. Spec section 4.5 lists every signal the check watches.
 
 Before leaving a long agent run that might stop to ask for approval, hold the shutdown from your phone: `POST ?action=hold&hours=N` on the power controller.
+
+## Securing the workstation
+
+The workstation holds your GitHub token and your Claude sign-in, and every agent on it can use both. That is about the same as on your own laptop. The difference is who can open a shell on it:
+
+| Way in | Who gets a shell | Lock it down |
+|---|---|---|
+| AWS Session Manager | Anyone who can start a session in the AWS account, as root | MFA on the account; keep the account to yourself |
+| T3 Connect | Anyone signed in to your T3 account | MFA or a passkey on the T3 account, and **Require approval for new devices** ([step 7](#step-7-add-the-workstation-on-your-phone-and-computers)) on every environment |
+| Tailscale SSH | Anyone on your tailnet | Don't share the tailnet, or limit SSH in its access rules |
+
+The daily snapshots of the data volume also copy the token. Anyone in the AWS account who can make a volume from a snapshot can read it, which is one more reason the AWS account is the thing to secure.
+
+Worth doing:
+
+1. **Secure the three accounts above.** This matters most.
+2. **Protect `main` on repos you care about** with a branch ruleset that blocks force-pushes and deletion. It limits what a leaked token or a runaway agent can do, here or on your laptop.
+3. **Keep other credentials off the box.** No AWS access keys, no `.env` files with production secrets, no SSH keys to other servers. For AWS, use the instance's own role ([below](#giving-the-workstation-more-access)).
+4. **Know how to revoke the GitHub sign-in:** GitHub → Settings → Applications → Authorized OAuth Apps → GitHub CLI → Revoke. That kills the token wherever it is stored, snapshots included.
+5. **For repos you don't fully trust,** sign in with a fine-grained personal access token limited to those repos (`gh auth login --with-token`) instead of the browser sign-in, which reaches every repo your account can.
+
+Not worth the effort here: fail2ban or firewall tuning (nothing listens for inbound connections), rotating tokens on a schedule (revoke on demand instead), or shorter snapshot retention (a snapshot is only as exposed as the AWS account).
+
+## Giving the workstation more access
+
+The steps above give the box GitHub and Claude Code. Anything else agents should reach needs its own setup.
+
+**AWS.** Don't store AWS keys on the box. It already has an identity: the instance role, which the AWS CLI and SDKs use with no login and with short-lived credentials that rotate on their own ([IAM roles for EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/iam-roles-for-amazon-ec2.html)). Check with `aws sts get-caller-identity`, which shows `assumed-role/T3Workstation-...InstanceRole...`. Today the role can only read the workstation's own scripts. Two ways to give it more:
+
+- **Grant the role what agents need**, in `lib/constructs/workstation.ts`, next to the existing `addToRolePolicy` call (CDK grant methods such as `bucket.grantRead(...)` where they exist), then `cdk deploy`. For other accounts, let the role assume a role there (`sts:AssumeRole`, with a trust policy in the other account). The box then works on its own, with no logins to keep alive. Every agent on the box gets exactly what you grant, with no MFA, so keep it narrow, ideally a sandbox account.
+- **Sign in with IAM Identity Center when you need it:** `aws sso login --profile <p> --use-device-code --no-browser` prints a code to approve on any device ([AWS CLI SSO docs](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html)). The session expires on the schedule your Identity Center sets, so this suits access you want to approve by hand. It is not standalone.
+
+Because IMDSv2's hop limit is 1, Docker containers on the box can't use the role. That is deliberate (spec section 3.1).
+
+**Linear, Slack, Google, and other tools.** If they're connected to the claude.ai account you signed in with, Claude Code on the box already has them ([step 8](#step-8-sign-in-to-github-and-claude-code)). Otherwise, add them to Claude Code yourself; Linear's setup is in its [MCP docs](https://linear.app/docs/mcp). Most connectors sign in through a browser redirect, so check that a tool has a device-code or API-key option before relying on it from a headless box.
 
 ## Updating the scripts later
 

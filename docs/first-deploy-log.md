@@ -70,11 +70,16 @@ Checking T3 Connect...
 - **Whether a Session Manager shell counts as activity:** yes. The idle check logged `in use: login session` while a browser shell was open.
 - **CDK's "may be replaced" on a user-data change:** it was a restart. The instance ID and data volume stayed the same.
 
+- **What signing in to Claude Code brings with it (2026-12-11):** the claude.ai account's connectors. Signing in with a work (Team) account put 38 connectors on the box, Linear, Slack, Gmail and Drive among them, already connected with no further login. Sign in with the account whose tools you want the box to have ([cloud-setup.md step 8](cloud-setup.md#step-8-sign-in-to-github-and-claude-code)).
+- **The box's AWS identity:** `aws sts get-caller-identity` on the instance returns the instance role, with no credentials stored ([Giving the workstation more access](cloud-setup.md#giving-the-workstation-more-access)).
+- **Security choices for the walkthrough:** T3's "Require approval for new devices" on every environment, MFA and a passkey on the T3 account. The full list is in [Securing the workstation](cloud-setup.md#securing-the-workstation).
+
 ## Still to confirm
 
 - [ ] An agent thread on the workstation finds `node`, `pnpm`, and `claude` ([cloud-setup.md step 9](cloud-setup.md#step-9-clone-a-project-and-run-an-agent)).
 - [x] The idle stop actually stops the instance after 45 quiet minutes ([step 10](cloud-setup.md#step-10-watch-the-idle-stop)). Its log on 2026-12-04 counted down from 23 to 44 minutes, five minutes apart, then stopped at 50 (the 5-minute timer adds up to 5).
 - [ ] The idle check sees T3 threads: while an agent runs, its log shows `in use: T3 thread ...`, and no `t3 thread list failed` lines. The check runs `t3` as root through `runuser`, without the `ubuntu` user's session; this hasn't been seen working yet.
+- [ ] A T3 passkey made on one device works on the others.
 - [ ] GitHub and Claude Code sign-ins survive a stop and start: after the next start, `gh auth status` and `claude auth status` still show signed in, with no new login. Both store credentials under `/home/ubuntu`, on the data volume. `gh` was signed in on 2026-12-11 (as `Cloudmancermedia`, HTTPS, Git credential helper set).
 - [ ] A Tailscale SSH login counts as activity (needs a device with Tailscale).
 - [x] The T3 Connect DNS warning doesn't return after a stop and start (issue 2). On 2026-12-11, after a week stopped, `t3 connect status` read `✓ Other devices can reach this machine · Tunnel connected · 4 connections · QUIC` within two minutes of boot.
