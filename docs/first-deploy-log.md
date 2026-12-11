@@ -76,7 +76,7 @@ Checking T3 Connect...
 - [x] The idle stop actually stops the instance after 45 quiet minutes ([step 10](cloud-setup.md#step-10-watch-the-idle-stop)). Its log on 2026-12-04 counted down from 23 to 44 minutes, five minutes apart, then stopped at 50 (the 5-minute timer adds up to 5).
 - [ ] The idle check sees T3 threads: while an agent runs, its log shows `in use: T3 thread ...`, and no `t3 thread list failed` lines. The check runs `t3` as root through `runuser`, without the `ubuntu` user's session; this hasn't been seen working yet.
 - [ ] A Tailscale SSH login counts as activity (needs a device with Tailscale).
-- [ ] The T3 Connect DNS warning is gone from `t3 status`, and doesn't return after a stop and start (issue 2).
+- [x] The T3 Connect DNS warning doesn't return after a stop and start (issue 2). On 2026-12-11, after a week stopped, `t3 connect status` read `✓ Other devices can reach this machine · Tunnel connected · 4 connections · QUIC` within two minutes of boot.
 - [ ] Whether AWS Budgets sends a confirmation email to the alert address.
 - [ ] The power controller from the phone: start, stop, status, hold ([ios-shortcuts.md](ios-shortcuts.md)).
 - [ ] Disaster recovery, never run ([disaster-recovery.md](disaster-recovery.md)).
