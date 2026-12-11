@@ -34,6 +34,12 @@ export interface WorkstationConfig {
    * 0 turns it off and leaves only the nightly stop.
    */
   idleMinutes: number;
+  /**
+   * AWS managed policies attached to the instance role, by name after `policy/` (for example
+   * `ReadOnlyAccess` or `job-function/ViewOnlyAccess`). Every agent on the box can use them,
+   * with no login and no MFA. Override per account with `-c instanceManagedPolicies=A,B`.
+   */
+  instanceManagedPolicies: string[];
 }
 
 export const workstationConfig: WorkstationConfig = {
@@ -53,6 +59,7 @@ export const workstationConfig: WorkstationConfig = {
   budget: { monthlyLimitUsd: 40, actualAlertPercents: [50, 80, 100] },
   maxHoldHours: 72,
   idleMinutes: 45,
+  instanceManagedPolicies: [],
 };
 
 /** Tag the scheduled stop reads to decide whether to skip. Value: ISO-8601 UTC timestamp. */

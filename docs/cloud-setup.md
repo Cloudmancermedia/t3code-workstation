@@ -158,6 +158,14 @@ The answers used on 2026-12-11:
 
 Check with `gh auth status`: it should show `✓ Logged in to github.com account <you>` and `Git operations protocol: https`.
 
+Then give Git a name and email for commits. Without them, Git signs commits as `Ubuntu <ubuntu@<hostname>>`, and the hostname includes your tailnet's name. This uses your GitHub name and your private GitHub noreply address ([GitHub docs](https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-personal-account-on-github/managing-email-preferences/setting-your-commit-email-address)), so your real email stays out of public history:
+
+```bash
+git config --global user.name "$(gh api user --jq '.name // .login')"
+git config --global user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
+git config --global --get user.email   # <id>+<login>@users.noreply.github.com
+```
+
 ```bash
 claude auth login
 ```
@@ -226,7 +234,15 @@ The steps above give the box GitHub and Claude Code. Anything else agents should
 
 **AWS.** Don't store AWS keys on the box. It already has an identity: the instance role, which the AWS CLI and SDKs use with no login and with short-lived credentials that rotate on their own ([IAM roles for EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/iam-roles-for-amazon-ec2.html)). Check with `aws sts get-caller-identity`, which shows `assumed-role/T3Workstation-...InstanceRole...`. Today the role can only read the workstation's own scripts. Two ways to give it more:
 
-- **Grant the role what agents need**, in `lib/constructs/workstation.ts`, next to the existing `addToRolePolicy` call (CDK grant methods such as `bucket.grantRead(...)` where they exist), then `cdk deploy`. For other accounts, let the role assume a role there (`sts:AssumeRole`, with a trust policy in the other account). The box then works on its own, with no logins to keep alive. Every agent on the box gets exactly what you grant, with no MFA, so keep it narrow, ideally a sandbox account.
+- **Grant the role what agents need (the usual choice).** List AWS managed policies in `instanceManagedPolicies`, either in `config/workstation-config.ts` or per deploy, then deploy:
+
+  ```bash
+  pnpm cdk deploy -c instanceManagedPolicies=ReadOnlyAccess
+  pnpm cdk deploy -c instanceManagedPolicies=ReadOnlyAccess,AmazonS3FullAccess   # several, comma-separated
+  ```
+
+  Names are what follows `arn:aws:iam::aws:policy/` ([AWS managed policies](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/policy-list.html)). The default is none. The setting is applied on every deploy, so leaving the flag off a later deploy removes the policies again; put a lasting choice in the config file or `~/.cdk.json`. It changes only the role, not the instance, so there's no restart, and the new permissions apply to the box's existing credentials once IAM's changes spread, usually within seconds ([IAM eventual consistency](https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_general.html#troubleshoot_general_eventual-consistency)). For anything narrower than a managed policy, add statements in `lib/constructs/workstation.ts`, next to the existing `addToRolePolicy` call. The box then works on its own, with no logins to keep alive. Every agent on the box gets exactly what you grant, with no MFA, so keep it narrow.
+- **Other accounts.** Grant the role `sts:AssumeRole` on a role in each other account, and have that role trust the instance role. Agents then use a profile with `role_arn` and `credential_source = Ec2InstanceMetadata` in `~/.aws/config` ([AWS CLI docs](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-role.html)). Still no stored keys.
 - **Sign in with IAM Identity Center when you need it:** `aws sso login --profile <p> --use-device-code --no-browser` prints a code to approve on any device ([AWS CLI SSO docs](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html)). The session expires on the schedule your Identity Center sets, so this suits access you want to approve by hand. It is not standalone.
 
 Because IMDSv2's hop limit is 1, Docker containers on the box can't use the role. That is deliberate (spec section 3.1).

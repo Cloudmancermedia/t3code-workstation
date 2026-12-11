@@ -11,8 +11,17 @@ if (!budgetEmail) {
   throw new Error('Missing context "budgetEmail". Pass -c budgetEmail=you@example.com or set it in ~/.cdk.json.');
 }
 
+// What agents may do in your account is your call, like the email: -c instanceManagedPolicies=ReadOnlyAccess
+const policies = app.node.tryGetContext('instanceManagedPolicies');
+const instanceManagedPolicies: string[] =
+  policies === undefined
+    ? workstationConfig.instanceManagedPolicies
+    : Array.isArray(policies)
+      ? policies
+      : String(policies).split(',').map((p) => p.trim()).filter(Boolean);
+
 new WorkstationStack(app, 'T3Workstation', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: workstationConfig.region },
-  config: workstationConfig,
+  config: { ...workstationConfig, instanceManagedPolicies },
   budgetEmail,
 });

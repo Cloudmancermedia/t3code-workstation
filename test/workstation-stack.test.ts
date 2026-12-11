@@ -111,6 +111,36 @@ describe('instance', () => {
   });
 });
 
+describe('AWS access for agents', () => {
+  const managedPolicyNames = (t: Template) =>
+    JSON.stringify(Object.values(t.findResources('AWS::IAM::Role')).map((r: any) => r.Properties.ManagedPolicyArns));
+
+  test('by default the instance role gets no AWS managed policy beyond Session Manager', () => {
+    expect(workstationConfig.instanceManagedPolicies).toEqual([]);
+    expect(managedPolicyNames(template)).not.toMatch(/ReadOnlyAccess/);
+  });
+
+  test('attaches each policy in instanceManagedPolicies to the instance role', () => {
+    const app2 = new App({ context: TEST_CONTEXT });
+    const stack2 = new WorkstationStack(app2, 'TestWorkstationWithAccess', {
+      env: { account: ACCOUNT, region: REGION },
+      config: { ...workstationConfig, instanceManagedPolicies: ['ReadOnlyAccess', 'job-function/ViewOnlyAccess'] },
+      budgetEmail: 'budget@example.com',
+    });
+    const t2 = Template.fromStack(stack2);
+    t2.hasResourceProperties('AWS::IAM::Role', {
+      AssumeRolePolicyDocument: Match.objectLike({
+        Statement: [Match.objectLike({ Principal: { Service: 'ec2.amazonaws.com' } })],
+      }),
+      ManagedPolicyArns: Match.arrayWith([
+        Match.objectLike({ 'Fn::Join': Match.arrayWith([Match.arrayWith([':iam::aws:policy/AmazonSSMManagedInstanceCore'])]) }),
+        Match.objectLike({ 'Fn::Join': Match.arrayWith([Match.arrayWith([':iam::aws:policy/ReadOnlyAccess'])]) }),
+        Match.objectLike({ 'Fn::Join': Match.arrayWith([Match.arrayWith([':iam::aws:policy/job-function/ViewOnlyAccess'])]) }),
+      ]),
+    });
+  });
+});
+
 describe('bootstrap', () => {
   function userData(): string {
     const instance = Object.values(template.findResources('AWS::EC2::Instance'))[0] as any;

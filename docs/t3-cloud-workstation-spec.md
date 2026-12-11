@@ -576,6 +576,7 @@ access:
   t3Connect: true
   tailscaleSsh: true
   tailscaleServe: false
+  instanceManagedPolicies: []  # AWS managed policies for agents; -c instanceManagedPolicies=ReadOnlyAccess
 
 power:
   nightlyShutdown: true

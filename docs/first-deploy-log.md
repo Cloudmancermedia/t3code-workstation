@@ -86,7 +86,7 @@ Checking T3 Connect...
 - [ ] Whether AWS Budgets sends a confirmation email to the alert address.
 - [ ] The power controller from the phone: start, stop, status, hold ([ios-shortcuts.md](ios-shortcuts.md)).
 - [ ] Disaster recovery, never run ([disaster-recovery.md](disaster-recovery.md)).
-- [ ] An agent thread started from the phone clones a repo, makes a change, and pushes a branch with the box's GitHub sign-in.
+- [x] An agent thread started from the phone clones a repo, makes a change, and pushes a branch with the box's GitHub sign-in (2026-12-11). The same thread was then continued from a Mac. The commit's author was `Ubuntu <ubuntu@<hostname>>`, because Git had no name or email set; step 8 now sets them.
 - [ ] An agent thread runs `aws sts get-caller-identity` and gets the instance role, then a command the role is granted.
 - [ ] Each way in from the phone works: T3 terminal, Tailscale SSH, Session Manager in the mobile browser ([cloud-setup.md](cloud-setup.md#getting-in-from-your-phone-when-something-breaks)).
 - [ ] Teardown leaves nothing billing: after `cdk destroy` and deleting the kept volume and its snapshots, no volume, snapshot, or secret is left ([cloud-setup.md](cloud-setup.md#tearing-it-down)).

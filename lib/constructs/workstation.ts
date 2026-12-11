@@ -16,7 +16,7 @@ import {
   UserData,
   Vpc,
 } from 'aws-cdk-lib/aws-ec2';
-import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { ManagedPolicy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { Asset } from 'aws-cdk-lib/aws-s3-assets';
 import { HOLD_TAG_KEY, WorkstationConfig } from '../../config/workstation-config';
 
@@ -107,5 +107,8 @@ export class Workstation extends Construct {
     this.instance.addToRolePolicy(
       new PolicyStatement({ actions: ['s3:GetObject'], resources: [scripts.bucket.arnForObjects(scripts.s3ObjectKey)] }),
     );
+    for (const name of config.instanceManagedPolicies) {
+      this.instance.role.addManagedPolicy(ManagedPolicy.fromAwsManagedPolicyName(name));
+    }
   }
 }
