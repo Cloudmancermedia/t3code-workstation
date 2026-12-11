@@ -78,7 +78,7 @@ Checking T3 Connect...
 
 - [ ] An agent thread on the workstation finds `node`, `pnpm`, and `claude` ([cloud-setup.md step 9](cloud-setup.md#step-9-clone-a-project-and-run-an-agent)).
 - [x] The idle stop actually stops the instance after 45 quiet minutes ([step 10](cloud-setup.md#step-10-watch-the-idle-stop)). Its log on 2026-12-04 counted down from 23 to 44 minutes, five minutes apart, then stopped at 50 (the 5-minute timer adds up to 5).
-- [ ] The idle check sees T3 threads: while an agent runs, its log shows `in use: T3 thread ...`, and no `t3 thread list failed` lines. The check runs `t3` as root through `runuser`, without the `ubuntu` user's session; this hasn't been seen working yet.
+- [x] The idle check sees T3 threads (2026-12-11). With no shell open, the log read `in use: T3 thread "<title>" in /home/ubuntu/projects/cloudmancer.io, updated 9 minutes ago`, and the minutes counted from the thread's own update, as the review fix intended. No `t3 thread list failed` lines.
 - [ ] A T3 passkey made on one device works on the others.
 - [ ] GitHub and Claude Code sign-ins survive a stop and start: after the next start, `gh auth status` and `claude auth status` still show signed in, with no new login. Both store credentials under `/home/ubuntu`, on the data volume. `gh` was signed in on 2026-12-11 (as `Cloudmancermedia`, HTTPS, Git credential helper set).
 - [ ] A Tailscale SSH login counts as activity (needs a device with Tailscale).
@@ -88,7 +88,7 @@ Checking T3 Connect...
 - [ ] Disaster recovery, never run ([disaster-recovery.md](disaster-recovery.md)).
 - [x] An agent thread started from the phone clones a repo, makes a change, and pushes a branch with the box's GitHub sign-in (2026-12-11). The same thread was then continued from a Mac. The commit's author was `Ubuntu <ubuntu@<hostname>>`, because Git had no name or email set; step 8 now sets them.
 - [x] An agent thread runs `aws sts get-caller-identity` and gets the instance role, then a command the role is granted (2026-12-11). After `cdk deploy -c instanceManagedPolicies=ReadOnlyAccess` (34 seconds, no restart), a thread started from the phone got `assumed-role/T3Workstation-WorkstationInstanceInstanceRole.../<instance-id>` and `aws ec2 describe-instances` returned `["running"]`. No AWS credentials are stored on the box.
-- [ ] Each way in from the phone works: T3 terminal, Tailscale SSH, Session Manager in the mobile browser ([cloud-setup.md](cloud-setup.md#getting-in-from-your-phone-when-something-breaks)).
+- [ ] Each way in from the phone works: T3 terminal (passed 2026-12-11; it doesn't create a login session, so on its own it may not count as activity), Tailscale SSH, Session Manager in the mobile browser ([cloud-setup.md](cloud-setup.md#getting-in-from-your-phone-when-something-breaks)).
 - [ ] Teardown leaves nothing billing: after `cdk destroy` and deleting the kept volume and its snapshots, no volume, snapshot, or secret is left ([cloud-setup.md](cloud-setup.md#tearing-it-down)).
 
 ## Picking this up again
