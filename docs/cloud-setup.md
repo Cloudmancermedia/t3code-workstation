@@ -255,7 +255,7 @@ Try these in order. Each one needs less of the box to be working than the one be
 
 1. **T3 terminal.** In the T3 app, open a terminal on the workstation. Needs the T3 server and the T3 Connect tunnel.
 2. **Tailscale SSH.** Install the Tailscale app and an SSH client (for example Termius or Blink) on the phone, turn Tailscale on, then `ssh ubuntu@<tailscale-hostname>`. Needs `tailscaled` and `sshd`, which [step 6](#step-6-protect-the-t3-server-from-memory-pressure) protects from the out-of-memory killer, but not T3.
-3. **Session Manager in the phone's browser.** Open the console link from [step 2](#step-2-open-a-shell-on-the-instance) in the mobile browser and choose **Session Manager → Connect**. It's cramped, but it needs only the SSM agent and works when Tailscale and T3 are both down.
+3. **Session Manager from the phone.** In the [AWS Console mobile app](https://aws.amazon.com/console/mobile/), open EC2, select the instance, and start a Session Manager session; the console link from [step 2](#step-2-open-a-shell-on-the-instance) in a mobile browser also works. Run `sudo -iu ubuntu` to work as the normal user. It's cramped, but it needs only the SSM agent and works when Tailscale and T3 are both down.
 4. **Stop and start.** From the power controller's phone buttons ([ios-shortcuts.md](ios-shortcuts.md)) or the console. A stop and start clears most hangs, and the data volume keeps your work.
 
 ## Tearing it down

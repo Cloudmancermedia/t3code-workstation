@@ -88,7 +88,7 @@ Checking T3 Connect...
 - [ ] Disaster recovery, never run ([disaster-recovery.md](disaster-recovery.md)).
 - [x] An agent thread started from the phone clones a repo, makes a change, and pushes a branch with the box's GitHub sign-in (2026-12-11). The same thread was then continued from a Mac. The commit's author was `Ubuntu <ubuntu@<hostname>>`, because Git had no name or email set; step 8 now sets them.
 - [x] An agent thread runs `aws sts get-caller-identity` and gets the instance role, then a command the role is granted (2026-12-11). After `cdk deploy -c instanceManagedPolicies=ReadOnlyAccess` (34 seconds, no restart), a thread started from the phone got `assumed-role/T3Workstation-WorkstationInstanceInstanceRole.../<instance-id>` and `aws ec2 describe-instances` returned `["running"]`. No AWS credentials are stored on the box.
-- [ ] Each way in from the phone works: T3 terminal (passed 2026-12-11; it doesn't create a login session, so on its own it may not count as activity), Tailscale SSH, Session Manager in the mobile browser ([cloud-setup.md](cloud-setup.md#getting-in-from-your-phone-when-something-breaks)).
+- [ ] Each way in from the phone works: T3 terminal (passed 2026-12-11; it doesn't create a login session, so on its own it may not count as activity), Tailscale SSH, Session Manager (passed 2026-12-11 from the AWS Console mobile app) ([cloud-setup.md](cloud-setup.md#getting-in-from-your-phone-when-something-breaks)).
 - [ ] Teardown leaves nothing billing: after `cdk destroy` and deleting the kept volume and its snapshots, no volume, snapshot, or secret is left ([cloud-setup.md](cloud-setup.md#tearing-it-down)).
 
 ## Picking this up again
