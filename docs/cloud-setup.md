@@ -231,7 +231,30 @@ The steps above give the box GitHub and Claude Code. Anything else agents should
 
 Because IMDSv2's hop limit is 1, Docker containers on the box can't use the role. That is deliberate (spec section 3.1).
 
-**Linear, Slack, Google, and other tools.** If they're connected to the claude.ai account you signed in with, Claude Code on the box already has them ([step 8](#step-8-sign-in-to-github-and-claude-code)). Otherwise, add them to Claude Code yourself; Linear's setup is in its [MCP docs](https://linear.app/docs/mcp). Most connectors sign in through a browser redirect, so check that a tool has a device-code or API-key option before relying on it from a headless box.
+**Linear, Slack, Google, and other tools.** Agents on the box can reach everything the claude.ai account you signed in with can reach: every connector set up on that account comes with the sign-in, already connected ([step 8](#step-8-sign-in-to-github-and-claude-code)). Check with `claude mcp list`. Otherwise, add them to Claude Code yourself; Linear's setup is in its [MCP docs](https://linear.app/docs/mcp). Most connectors sign in through a browser redirect, so check that a tool has a device-code or API-key option before relying on it from a headless box.
+
+## Getting in from your phone when something breaks
+
+Try these in order. Each one needs less of the box to be working than the one before.
+
+1. **T3 terminal.** In the T3 app, open a terminal on the workstation. Needs the T3 server and the T3 Connect tunnel.
+2. **Tailscale SSH.** Install the Tailscale app and an SSH client (for example Termius or Blink) on the phone, turn Tailscale on, then `ssh ubuntu@<tailscale-hostname>`. Needs `tailscaled` and `sshd`, which [step 6](#step-6-protect-the-t3-server-from-memory-pressure) protects from the out-of-memory killer, but not T3.
+3. **Session Manager in the phone's browser.** Open the console link from [step 2](#step-2-open-a-shell-on-the-instance) in the mobile browser and choose **Session Manager → Connect**. It's cramped, but it needs only the SSM agent and works when Tailscale and T3 are both down.
+4. **Stop and start.** From the power controller's phone buttons ([ios-shortcuts.md](ios-shortcuts.md)) or the console. A stop and start clears most hangs, and the data volume keeps your work.
+
+## Tearing it down
+
+`cdk destroy` doesn't remove everything. The data volume is kept on purpose (`RemovalPolicy.RETAIN`), so it, and the snapshots already taken of it, keep billing after the stack is gone:
+
+```bash
+pnpm cdk destroy
+aws ec2 describe-volumes --filters Name=tag:workstation:backup,Values=daily   # the kept data volume
+aws ec2 delete-volume --volume-id <DataVolumeId>                              # after you've copied off anything you need
+aws ec2 describe-snapshots --owner-ids self --filters Name=volume-id,Values=<DataVolumeId>
+aws ec2 delete-snapshot --snapshot-id <snap-id>                               # once per snapshot
+```
+
+Also revoke the GitHub sign-in ([Securing the workstation](#securing-the-workstation)), remove the machine from the Tailscale admin console, and remove the environment from T3.
 
 ## Updating the scripts later
 
