@@ -27,7 +27,7 @@ Duplicate the first shortcut to make the others; only the URL and method change.
 
 | Response | Meaning |
 |---|---|
-| `200` with `state: pending` | Starting. T3 shows the workstation online after about a minute. |
+| `200` with `state: pending` | Starting. T3 can reach the workstation after about 100 seconds (measured 2026-12-12). |
 | `200` with `state: stopping` | Stopping. |
 | `409` | The instance is still starting or stopping from an earlier request. Wait a minute and try again. |
 | `401` | Wrong or missing token. |
