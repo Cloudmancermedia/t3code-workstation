@@ -176,6 +176,8 @@ Open the link it prints, sign in, and paste back the code if the page shows one.
 
 **Sign in with the Claude account you want this box to have.** Claude Code brings in the connectors (MCP servers) set up on that claude.ai account. On the first deploy, signing in with a work account put 38 of them on the box, including that workspace's Gmail, Slack, Drive and Linear, with no further login. `claude mcp list` shows what the box can reach. To switch accounts: `claude auth logout`, then `claude auth login`.
 
+**The Claude sign-in expires.** `claude auth status` shows `loginExpiresAt`; on the first deploy it was about 30 days after signing in. When it lapses, agents on the box stop working until someone runs `claude auth login` again, from a T3 terminal or Session Manager. Put the date in your calendar.
+
 Both credentials land in `/home/ubuntu`, on the data volume, so they survive stop/start and instance replacement. `gh` stores its token in a plain file (`~/.config/gh/hosts.yml`), because the instance has no keyring; see [Securing the workstation](#securing-the-workstation).
 
 ## Step 9. Clone a project and run an agent

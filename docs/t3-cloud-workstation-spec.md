@@ -399,7 +399,7 @@ Avoid assigning broad AWS deployment permissions to the workstation instance rol
 | Daily coding | Open T3 Code on the MacBook or iPhone; the workstation appears through T3 Connect | Immediate when service is ready |
 | Start from phone | Invoke the authenticated POST start shortcut; Tailscale and T3 start automatically | About 100 seconds from tap to a working T3 thread (measured 2026-12-12; the OS booted in 8) |
 | Nightly shutdown | Scheduler invokes the power controller at 01:30 Mountain Time | Automatic, subject to override and DST behavior |
-| Claude OAuth refresh | Connect via Tailscale SSH, run `claude auth login`, complete authorization | Depends on authentication flow |
+| Claude OAuth refresh | Before `loginExpiresAt` in `claude auth status` (about 30 days after sign-in, measured 2026-12-12), open a T3 terminal or Session Manager and run `claude auth login` | A few minutes |
 | Install dependencies | Use the coding agent or SSH to run the appropriate package manager | Depends on installation |
 | Tailscale failure | Connect through AWS Systems Manager Session Manager | Depends on SSM connectivity |
 | Hold shutdown | Invoke the authenticated POST hold shortcut with a number of hours | Immediate |
