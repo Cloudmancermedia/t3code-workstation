@@ -282,6 +282,7 @@ For a real SSH terminal on the phone instead of the AWS app, see the [Tailscale 
 
 5. **Check nothing is left:** `aws ec2 describe-volumes`, `aws ec2 describe-snapshots --owner-ids self`, `aws secretsmanager list-secrets --include-planned-deletion`, and `aws dlm get-lifecycle-policies` should show nothing from the workstation. The power controller's secret went with the stack, with no recovery window left behind.
 6. **Remove the workstation in T3** (its environment on each device), and, if you used the appendix, the machine in the Tailscale admin console.
+7. **Delete the phone shortcuts.** The Start, Stop and Status shortcuts point at a function URL and token that no longer exist.
 
 The `CDKToolkit` stack stays; other CDK apps in the account use it.
 

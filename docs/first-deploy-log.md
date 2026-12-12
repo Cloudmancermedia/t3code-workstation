@@ -35,6 +35,7 @@ Account details are left out: this repo is public.
 | 20:05:47–20:07:31 | `cdk destroy --force` | Stack deleted |
 | ~20:08 | Delete the kept data volume, its 7 snapshots, and the 2 Lambda log groups | All three are kept by `cdk destroy`: the volume by `RemovalPolicy.RETAIN`, the snapshots because deleting the DLM policy doesn't delete them, the log groups by CDK's default |
 | ~20:09 | Sweep the account | No instance, volume, snapshot, DLM policy, schedule, log group, budget or secret from the stack. The secret didn't linger in a recovery window. `CDKToolkit` stays |
+| 2026-12-12, after teardown | Removed the machine in the Tailscale admin console, the T3 environment on each device, and the phone shortcuts | The Tailscale phone app can't remove other machines; the admin console in the phone's browser can |
 
 ## Issue 1: bootstrap refused to format the new data volume (fixed)
 
@@ -108,6 +109,6 @@ Checking T3 Connect...
 
 ## Picking this up again
 
-Where it stands (2026-12-12): validation is finished and the stack is torn down. Nothing from it is left in the account. Still open: whether an agent finds `node` and `pnpm` (the agent check in step 8), the T3 passkey on other devices, the AWS Budgets confirmation email, and the power controller's `hold` action. Disaster recovery section 4 was never run.
+Where it stands (2026-12-12): validation is finished and the stack is torn down. Nothing from it is left in the account, and the Tailscale machine, T3 environments and phone shortcuts are gone. Still open: whether an agent finds `node` and `pnpm` (the agent check in step 8), the T3 passkey on other devices, the AWS Budgets confirmation email, and the power controller's `hold` action. Disaster recovery section 4 was never run.
 
 To build it again, start at [cloud-setup.md step 1](cloud-setup.md#step-1-deploy). To redeploy from the laptop, `pnpm` must be on your `PATH` (README prerequisites): CDK's bundler calls it directly, so `corepack pnpm cdk ...` alone fails with `pnpm: command not found`.
