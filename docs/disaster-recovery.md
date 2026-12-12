@@ -36,10 +36,12 @@ AZ=$(aws ec2 describe-volumes --volume-ids "$VOLUME" --query 'Volumes[0].Availab
 RESTORE=$(aws ec2 create-volume --snapshot-id <SnapshotId> --availability-zone "$AZ" \
   --volume-type gp3 --query VolumeId --output text)
 aws ec2 wait volume-available --volume-ids "$RESTORE"
-aws ec2 attach-volume --volume-id "$RESTORE" --instance-id "$INSTANCE" --device /dev/sdf
+aws ec2 attach-volume --volume-id "$RESTORE" --instance-id "$INSTANCE" --device /dev/sdg
 ```
 
-On the instance, mount it read-only. The device name carries the volume ID without the dash:
+Use `/dev/sdg`: the data volume already holds `/dev/sdf`, and AWS refuses a second attachment there (`Attachment point /dev/sdf is already in use`, first run 2026-12-12).
+
+On the instance, mount it read-only. The device link can take a few seconds to appear after the attach. Its name carries the volume ID without the dash:
 
 ```bash
 sudo mkdir -p /mnt/restore
