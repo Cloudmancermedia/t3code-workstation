@@ -133,6 +133,8 @@ It asks for sudo; the `ubuntu` user has passwordless sudo on Ubuntu cloud images
 1. **"Also protect tailscaled and ssh so you can still reach this machine under memory pressure?"** Answer **y**. On a cloud machine those are your way in; if the kernel kills them, you're locked out until you stop and start the instance.
 2. **"Apply these settings?"** Answer **y**. It lists the systemd drop-in files it writes: memory reservations (about 3 GB in total, only enforced under pressure) and out-of-memory priorities that make the kernel kill agents before the server, Tailscale, or SSH.
 
+The server takes its new out-of-memory priority only after `t3 service restart`; the memory reservations apply straight away. To skip the prompts, use `t3 service protect --yes`.
+
 Half of those files live under `/etc/systemd`, on the root disk. If the instance is ever replaced, run `t3 service protect` again ([disaster-recovery.md](disaster-recovery.md)). Undo with `t3 service protect --undo`.
 
 ## Step 7. Add the workstation on your phone and computers

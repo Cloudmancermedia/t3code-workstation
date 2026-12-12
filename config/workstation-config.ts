@@ -47,8 +47,8 @@ export const workstationConfig: WorkstationConfig = {
   availabilityZone: 'us-east-1a',
   vpcCidr: '10.40.0.0/16',
   instanceType: 't4g.large',
-  // ubuntu-noble-24.04-arm64-server-20261203
-  amiId: 'ami-04766a25e3caffdc1',
+  // ubuntu-noble-24.04-arm64-server-20261211
+  amiId: 'ami-03e203d606963c02c',
   // For new stacks. EBS volumes can't shrink, so a stack first deployed with larger sizes
   // (30 and 50 GB before 2026-12-04) must keep them.
   rootVolumeGb: 20,
