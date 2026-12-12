@@ -326,4 +326,4 @@ Any SSH app works the same way (Blink, for example). An SSH session shows up as 
 
 - **Another account to secure.** Anyone on your tailnet can SSH in; see [Securing the workstation](#securing-the-workstation).
 - **Instance replacement logs Tailscale out.** Its identity lives on the root disk (`/var/lib/tailscale`), not the data volume. After [disaster-recovery.md section 3](disaster-recovery.md#3-replace-the-instance), run `sudo tailscale up --ssh` again and remove the old machine in the admin console. Copying the state or storing an auth key isn't worth it: auth keys expire after at most 90 days, and two machines with one identity conflict (spec section 5.1).
-- **Teardown:** remove the machine from the Tailscale admin console.
+- **Teardown:** remove the machine in the Tailscale admin console, at [login.tailscale.com/admin/machines](https://login.tailscale.com/admin/machines): the machine's **⋯** menu, then **Remove**. The Tailscale phone app can't remove other machines; open the admin console in the phone's browser instead.
