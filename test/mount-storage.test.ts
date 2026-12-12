@@ -4,6 +4,7 @@
  * behaviour is verified on the instance in Phase 4.
  */
 import { spawnSync } from 'node:child_process';
+import { randomFillSync } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -34,7 +35,9 @@ interface Env {
   dropinDir: string;
 }
 
-function setup(opts: { deviceExists?: boolean; existingFs?: boolean; blkidError?: boolean } = {}): Env {
+function setup(
+  opts: { deviceExists?: boolean; existingFs?: boolean; blkidError?: boolean; pseudorandom?: boolean } = {},
+): Env {
   const dir = mkdtempSync(path.join(tmpdir(), 'mount-storage-'));
   const bin = path.join(dir, 'bin');
   const state = path.join(dir, 'state');
@@ -46,7 +49,13 @@ function setup(opts: { deviceExists?: boolean; existingFs?: boolean; blkidError?
     chmodSync(file, 0o755);
   }
   const device = path.join(dir, 'dev-vol0abc');
-  if (opts.deviceExists !== false) writeFileSync(device, '');
+  if (opts.deviceExists !== false) {
+    // A new EBS volume reads as zeros or, when encrypted, as pseudorandom bytes (EBS data
+    // protection docs). The first 4 KiB read as zeros on the instance we deployed.
+    const bytes = Buffer.alloc(1024 * 1024);
+    if (opts.pseudorandom) randomFillSync(bytes, 4096);
+    writeFileSync(device, bytes);
+  }
   if (opts.existingFs) writeFileSync(path.join(state, 'fs'), 'uuid-existing\n');
   if (opts.blkidError) writeFileSync(path.join(state, 'blkid-error'), '');
   const home = path.join(dir, 'home-ubuntu');
@@ -145,6 +154,13 @@ describe('mount-storage.sh', () => {
     const res = run(env);
     expect(res.status).not.toBe(0);
     expect(calls(env)).not.toMatch(/mkfs/);
+  });
+
+  test('formats a new encrypted volume whose unwritten blocks read as pseudorandom bytes', () => {
+    const env = setup({ pseudorandom: true });
+    const res = run(env);
+    expect(res.status).toBe(0);
+    expect(calls(env)).toMatch(/^mkfs\.ext4 -L workstation-home .*dev-vol0abc$/m);
   });
 
   test('derives the NVMe by-id path from the volume ID', () => {

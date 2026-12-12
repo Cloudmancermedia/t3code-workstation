@@ -60,6 +60,11 @@ function bearerToken(headers: UrlEvent['headers']): string | null {
   return match ? match[1] : null;
 }
 
+/** EC2 rejects start and stop while the instance is between states (pending, stopping). */
+function isTransitioning(err: unknown): boolean {
+  return (err as { name?: string })?.name === 'IncorrectInstanceState';
+}
+
 function activeHold(view: InstanceView, now: Date): Date | null {
   return view.holdUntil && view.holdUntil > now ? view.holdUntil : null;
 }
@@ -78,12 +83,22 @@ export function createHandler(deps: PowerControllerDeps) {
       return respond(405, { error: `${action} requires ${method}` });
     }
 
+    async function powerAction(run: () => Promise<string>): Promise<HttpResponse> {
+      try {
+        return respond(200, { instanceId: deps.instanceId, state: await run() });
+      } catch (err) {
+        if (!isTransitioning(err)) throw err;
+        const view = await deps.describe();
+        return respond(409, { instanceId: deps.instanceId, state: view.state, error: 'instance is changing state; try again shortly' });
+      }
+    }
+
     switch (action) {
       case 'start':
-        return respond(200, { instanceId: deps.instanceId, state: await deps.start() });
+        return powerAction(deps.start);
       case 'stop':
         // A manual stop ignores any hold.
-        return respond(200, { instanceId: deps.instanceId, state: await deps.stop() });
+        return powerAction(deps.stop);
       case 'status': {
         const view = await deps.describe();
         const hold = activeHold(view, deps.now());

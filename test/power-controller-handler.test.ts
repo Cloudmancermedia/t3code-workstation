@@ -95,6 +95,31 @@ describe('power controller: HTTP path', () => {
     expect(calls).toEqual(['stop']);
   });
 
+  test.each([
+    ['start', 'stopping'],
+    ['stop', 'pending'],
+  ])('POST %s while the instance is %s returns 409 with the current state', async (action, state) => {
+    const transitioning = Object.assign(new Error(`The instance is in a state from which it cannot be ${action}ed`), {
+      name: 'IncorrectInstanceState',
+    });
+    const fail = async (): Promise<string> => {
+      throw transitioning;
+    };
+    const { deps } = makeDeps({ start: fail, stop: fail, describe: async () => ({ state, holdUntil: null }) });
+    const res = await createHandler(deps)(urlEvent('POST', { action }));
+    expect(res.statusCode).toBe(409);
+    expect(JSON.parse(res.body)).toMatchObject({ instanceId: 'i-0123456789abcdef0', state });
+  });
+
+  test('other start errors still throw', async () => {
+    const { deps } = makeDeps({
+      start: async () => {
+        throw Object.assign(new Error('nope'), { name: 'UnauthorizedOperation' });
+      },
+    });
+    await expect(createHandler(deps)(urlEvent('POST', { action: 'start' }))).rejects.toThrow('nope');
+  });
+
   test('GET status reports state and an active hold', async () => {
     const hold = new Date('2026-12-03T20:00:00.000Z');
     const { deps } = makeDeps({ describe: async () => ({ state: 'running', holdUntil: hold }) });

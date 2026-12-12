@@ -39,8 +39,9 @@ if [ ! -f /etc/apt/sources.list.d/docker.list ]; then
 fi
 
 log "installing packages"
-apt-get update -q
-apt-get install -y -q \
+# Unattended upgrades can hold the dpkg lock right after boot; wait for it instead of failing.
+apt-get -o DPkg::Lock::Timeout=600 update -q
+apt-get -o DPkg::Lock::Timeout=600 install -y -q \
   git build-essential curl jq tmux unzip ripgrep ca-certificates \
   python3 python3-venv python3-pip \
   gh \

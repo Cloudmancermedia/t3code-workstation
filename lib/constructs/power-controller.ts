@@ -37,7 +37,6 @@ export class PowerController extends Construct {
       architecture: Architecture.ARM_64,
       memorySize: 128,
       timeout: Duration.seconds(10),
-      reservedConcurrentExecutions: 2,
       environment: {
         INSTANCE_ID: instance.instanceId,
         TOKEN_SECRET_ARN: this.tokenSecret.secretArn,
