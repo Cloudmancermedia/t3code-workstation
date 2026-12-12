@@ -28,6 +28,7 @@ Account details are left out: this repo is public.
 | 18:29:39–18:30:31 | First boot of the replacement | Session Manager online 20 seconds after the deploy; bootstrap finished in under a minute, because the user tools were already on the data volume |
 | ~18:32 | Checks on the new instance | `/home/ubuntu` mounted from the data volume; `t3code.service` running; `t3 connect status` reachable; gh, Claude, and the Git name and email intact. Tailscale came up logged out, as expected |
 | ~18:33 | `t3 service protect --yes`, then `t3 service restart` | Drop-ins rewritten; the server's OOM score is `-900` only after the restart |
+| 19:21:16 | Idle stop on the replacement | `[idle-shutdown] idle for 47 minutes; stopping the instance`. Bootstrap had installed the idle timer on the new root disk with no manual step. Started again from the phone at 19:54 |
 
 ## Issue 1: bootstrap refused to format the new data volume (fixed)
 
