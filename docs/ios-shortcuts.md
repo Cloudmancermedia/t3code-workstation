@@ -19,7 +19,7 @@ In the Shortcuts app, create a shortcut and add the **Get Contents of URL** acti
 | Method | POST | POST | GET | POST |
 | Headers | `Authorization`: `Bearer <token>` | same | same | same |
 
-Then add **Get Dictionary Value** for the key `state` (or `holdUntil` for Hold) and **Show Result**, so the shortcut tells you what happened.
+Then add **Get Dictionary Value** for the key `state` (or `holdUntil` for Hold) and **Show Content** (older iOS versions call it **Show Result**), so the shortcut tells you what happened.
 
 Duplicate the first shortcut to make the others; only the URL and method change.
 
