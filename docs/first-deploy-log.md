@@ -29,6 +29,12 @@ Account details are left out: this repo is public.
 | ~18:32 | Checks on the new instance | `/home/ubuntu` mounted from the data volume; `t3code.service` running; `t3 connect status` reachable; gh, Claude, and the Git name and email intact. Tailscale came up logged out, as expected |
 | ~18:33 | `t3 service protect --yes`, then `t3 service restart` | Drop-ins rewritten; the server's OOM score is `-900` only after the restart |
 | 19:21:16 | Idle stop on the replacement | `[idle-shutdown] idle for 47 minutes; stopping the instance`. Bootstrap had installed the idle timer on the new root disk with no manual step. Started again from the phone at 19:54 |
+| ~19:58 | T3 thread from the phone on the replacement | Answered. The thread and the repo carried over; gh, Claude and T3 Connect still signed in; Tailscale logged out |
+| ~20:04 | Teardown: `claude auth logout`, `gh auth logout` on the box | `gh` printed `✓ Revoked GitHub CLI OAuth token`: it revokes the box's own token on GitHub, so revoking the whole GitHub CLI app isn't needed |
+| 20:05 | Turn off termination protection on the stack and the instance | Without this, `cdk destroy` can't delete either |
+| 20:05:47–20:07:31 | `cdk destroy --force` | Stack deleted |
+| ~20:08 | Delete the kept data volume, its 7 snapshots, and the 2 Lambda log groups | All three are kept by `cdk destroy`: the volume by `RemovalPolicy.RETAIN`, the snapshots because deleting the DLM policy doesn't delete them, the log groups by CDK's default |
+| ~20:09 | Sweep the account | No instance, volume, snapshot, DLM policy, schedule, log group, budget or secret from the stack. The secret didn't linger in a recovery window. `CDKToolkit` stays |
 
 ## Issue 1: bootstrap refused to format the new data volume (fixed)
 
@@ -79,14 +85,14 @@ Checking T3 Connect...
 - **Whether a Session Manager shell counts as activity:** yes. The idle check logged `in use: login session` while a browser shell was open.
 - **CDK's "may be replaced" on a user-data change:** it was a restart. The instance ID and data volume stayed the same.
 
-- **What signing in to Claude Code brings with it (2026-12-11):** the claude.ai account's connectors. Signing in with a work (Team) account put 38 connectors on the box, Linear, Slack, Gmail and Drive among them, already connected with no further login. Sign in with the account whose tools you want the box to have ([cloud-setup.md step 8](cloud-setup.md#step-8-sign-in-to-github-and-claude-code)).
+- **What signing in to Claude Code brings with it (2026-12-11):** the claude.ai account's connectors. Signing in with a work (Team) account put 38 connectors on the box, Linear, Slack, Gmail and Drive among them, already connected with no further login. Sign in with the account whose tools you want the box to have ([cloud-setup.md step 7](cloud-setup.md#step-7-sign-in-to-github-and-claude-code)).
 - **The box's AWS identity:** `aws sts get-caller-identity` on the instance returns the instance role, with no credentials stored ([Giving the workstation more access](cloud-setup.md#giving-the-workstation-more-access)).
 - **Security choices for the walkthrough:** T3's "Require approval for new devices" on every environment, MFA and a passkey on the T3 account. The full list is in [Securing the workstation](cloud-setup.md#securing-the-workstation).
 
 ## Still to confirm
 
-- [ ] An agent thread on the workstation finds `node`, `pnpm`, and `claude` ([cloud-setup.md step 9](cloud-setup.md#step-9-clone-a-project-and-run-an-agent)).
-- [x] The idle stop actually stops the instance after 45 quiet minutes ([step 10](cloud-setup.md#step-10-watch-the-idle-stop)). Its log on 2026-12-04 counted down from 23 to 44 minutes, five minutes apart, then stopped at 50 (the 5-minute timer adds up to 5).
+- [ ] An agent thread on the workstation finds `node`, `pnpm`, and `claude` ([cloud-setup.md step 8](cloud-setup.md#step-8-clone-a-project-and-run-an-agent)).
+- [x] The idle stop actually stops the instance after 45 quiet minutes ([step 9](cloud-setup.md#step-9-watch-the-idle-stop)). Its log on 2026-12-04 counted down from 23 to 44 minutes, five minutes apart, then stopped at 50 (the 5-minute timer adds up to 5).
 - [x] A Tailscale SSH session registers as a logind session (2026-12-11: `loginctl` listed an `ubuntu` session on `pts/1`), the signal the idle check reads. The phone session closed at 20:02:10, one second before the next check, so no check ran while it was open.
 - [x] The idle check sees T3 threads (2026-12-11). With no shell open, the log read `in use: T3 thread "<title>" in /home/ubuntu/projects/cloudmancer.io, updated 9 minutes ago`, and the minutes counted from the thread's own update, as the review fix intended. No `t3 thread list failed` lines.
 - [ ] A T3 passkey made on one device works on the others.
@@ -95,27 +101,13 @@ Checking T3 Connect...
 - [ ] Whether AWS Budgets sends a confirmation email to the alert address.
 - [x] The power controller from the phone: start, stop, and status (2026-12-12, iOS Shortcuts; CloudTrail shows the controller's function making the `StartInstances` and `StopInstances` calls). Hold not tried. The phone Start at 18:18:02 UTC had the OS booted at 18:18:10 and Session Manager online by 18:18:28, and a T3 message from the phone went through at about 18:19:42, about 100 seconds after the tap ([ios-shortcuts.md](ios-shortcuts.md)).
 - [x] Disaster recovery (2026-12-12): section 2 (restore a file from a snapshot) and section 3 (replace the instance, here for a new Ubuntu image) both work, with the fixes in the timeline. Section 1 (re-run bootstrap) ran on 2026-12-11. Section 4 (data volume lost) is not run ([disaster-recovery.md](disaster-recovery.md)).
-- [x] An agent thread started from the phone clones a repo, makes a change, and pushes a branch with the box's GitHub sign-in (2026-12-11). The same thread was then continued from a Mac. The commit's author was `Ubuntu <ubuntu@<hostname>>`, because Git had no name or email set; step 8 now sets them.
+- [x] An agent thread started from the phone clones a repo, makes a change, and pushes a branch with the box's GitHub sign-in (2026-12-11). The same thread was then continued from a Mac. The commit's author was `Ubuntu <ubuntu@<hostname>>`, because Git had no name or email set; step 7 now sets them.
 - [x] An agent thread runs `aws sts get-caller-identity` and gets the instance role, then a command the role is granted (2026-12-11). After `cdk deploy -c instanceManagedPolicies=ReadOnlyAccess` (34 seconds, no restart), a thread started from the phone got `assumed-role/T3Workstation-WorkstationInstanceInstanceRole.../<instance-id>` and `aws ec2 describe-instances` returned `["running"]`. No AWS credentials are stored on the box.
-- [x] Each way in from the phone works: T3 terminal (passed 2026-12-11; it doesn't create a login session, so on its own it may not count as activity), Tailscale SSH (passed 2026-12-11 from Termius over the phone's Tailscale connection; Tailscale is now an optional step), Session Manager (passed 2026-12-11 from the AWS Console mobile app) ([cloud-setup.md](cloud-setup.md#getting-in-from-your-phone-when-something-breaks)).
-- [ ] Teardown leaves nothing billing: after `cdk destroy` and deleting the kept volume and its snapshots, no volume, snapshot, or secret is left ([cloud-setup.md](cloud-setup.md#tearing-it-down)).
+- [x] Each way in from the phone works: T3 terminal (passed 2026-12-11; it doesn't create a login session, so on its own it may not count as activity), Tailscale SSH (passed 2026-12-11 from Termius over the phone's Tailscale connection; Tailscale is now an optional appendix), Session Manager (passed 2026-12-11 from the AWS Console mobile app) ([cloud-setup.md](cloud-setup.md#getting-in-from-your-phone-when-something-breaks)).
+- [x] Teardown leaves nothing billing (2026-12-12), after also turning off termination protection and deleting the two Lambda log groups, steps the first version of the teardown section missed ([cloud-setup.md](cloud-setup.md#tearing-it-down)).
 
 ## Picking this up again
 
-Where it stands (2026-12-11): the stack runs the reviewed scripts. Steps 1–7 of [cloud-setup.md](cloud-setup.md) are done, and resume steps 1, 3 and 5 below were done on 2026-12-11. Steps 8–9 (GitHub and Claude sign-in, the first project and agent thread) are not confirmed. The code is on the branch `feat/cloud-hardening`, in draft PR #1.
+Where it stands (2026-12-12): validation is finished and the stack is torn down. Nothing from it is left in the account. Still open: whether an agent finds `node` and `pnpm` (the agent check in step 8), the T3 passkey on other devices, the AWS Budgets confirmation email, and the power controller's `hold` action. Disaster recovery section 4 was never run.
 
-1. **Start the instance.** From the console (**Instance state → Start instance**), or the power controller's `start` action. The idle stop gives every fresh boot a full 45 minutes.
-2. **Open a shell:** browser Session Manager ([cloud-setup.md step 2](cloud-setup.md#step-2-open-a-shell-on-the-instance)), then `sudo -iu ubuntu`.
-3. **Confirm the idle stop stopped it.** The journal from the previous boot is still on the root disk:
-
-   ```bash
-   sudo journalctl -b -1 -u workstation-idle-shutdown.service -o cat | grep '^\[idle' | tail -5
-   ```
-
-   The last line should read `[idle-shutdown] idle for 45 minutes; stopping the instance` (or a number above 45). Copy it into the timeline above with its time (drop `-o cat` to see times).
-4. **Recheck T3 Connect after a stop and start** (issue 2): `t3 status` and `t3 connect status`. Note whether the DNS warning comes back.
-5. **Put the reviewed idle check on the instance.** The deployed instance runs the idle check from before the PR review, which counted a recent thread update from each check rather than from the update (stopping near 90 minutes, not 45) and never matched Session Manager processes. From the laptop, `pnpm cdk deploy`; a script change restarts the instance, so save your work first ([cloud-setup.md](cloud-setup.md#updating-the-scripts-later)). Then on the instance, `sudo workstation-bootstrap`.
-6. **Continue at [cloud-setup.md step 8](cloud-setup.md#step-8-sign-in-to-github-and-claude-code):** `gh auth login`, `claude auth login`, clone a project into `~/projects`, and run the agent check from the phone.
-7. **Tick off the rest of "Still to confirm"**, then mark PR #1 ready.
-
-To redeploy from the laptop, `pnpm` must be on your `PATH` (README prerequisites): CDK's bundler calls it directly, so `corepack pnpm cdk ...` alone fails with `pnpm: command not found`.
+To build it again, start at [cloud-setup.md step 1](cloud-setup.md#step-1-deploy). To redeploy from the laptop, `pnpm` must be on your `PATH` (README prerequisites): CDK's bundler calls it directly, so `corepack pnpm cdk ...` alone fails with `pnpm: command not found`.

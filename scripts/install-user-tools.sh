@@ -58,7 +58,7 @@ for tool in node npm npx corepack pnpm; do
   fi
 done
 
-# The T3 binary only. Signing in to T3 Connect needs a person (docs/cloud-setup.md step 5).
+# The T3 binary only. Signing in to T3 Connect needs a person (docs/cloud-setup.md step 4).
 if ! command -v t3 >/dev/null && [ ! -x "$HOME/.t3/bin/t3" ]; then
   log "installing T3 Code"
   curl -fsSL https://t3.codes/install.sh | sh

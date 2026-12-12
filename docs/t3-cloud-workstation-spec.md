@@ -7,7 +7,7 @@ Availability Zone: `us-east-1a`
 Deployment profile: any profile for the target account, set with `AWS_PROFILE`  
 Schedule timezone: `America/Denver`
 
-> **Status: built, not deployed (December 2026).** Phases 1–3 are built and pass their tests and `cdk synth`; T3 Connect enrollment stays a manual step. Phase 4, validation on a deployed instance, is next. This is Option B in the [README](../README.md). Option A, a Mac kept awake running T3 as a background service, covers the same use for $0/month when such a Mac is available: [local-host-setup.md](local-host-setup.md).
+> **Status: built and validated (December 2026).** Phases 1–3 are built and tested. Phase 4 deployed the stack, validated it on a real instance from 2026-12-04 to 2026-12-12, and tore it down; see [first-deploy-log.md](first-deploy-log.md). T3 Connect enrollment stays a manual step. This is Option B in the [README](../README.md). Option A, a Mac kept awake running T3 as a background service, covers the same use for $0/month when such a Mac is available: [local-host-setup.md](local-host-setup.md).
 
 Design decisions made during review are collected in [section 15](#15-decisions). Guiding rule: build the smallest thing that gives a reliable, persistent workstation; skip features that don't change the daily experience.
 
@@ -607,7 +607,7 @@ budget:
 - [x] Implement timezone-aware EventBridge Scheduler shutdown and an override mechanism.
 - [x] Implement the idle stop (4.5).
 - [x] Configure daily snapshot retention and the budget alerts.
-- [x] Implement idempotent OS bootstrap and toolchain installation, including the `t3` binary. T3 Connect enrollment stays manual (`docs/cloud-setup.md` step 5).
+- [x] Implement idempotent OS bootstrap and toolchain installation, including the `t3` binary. T3 Connect enrollment stays manual (`docs/cloud-setup.md` step 4).
 - [x] Add CDK assertion tests for network isolation, IAM scope, encryption, retention, and scheduling.
 - [x] Write `docs/disaster-recovery.md` and `docs/ios-shortcuts.md`.
 - [x] Run `cdk synth`. Review `cdk diff` against the target account before deploying.

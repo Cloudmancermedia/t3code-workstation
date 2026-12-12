@@ -16,7 +16,7 @@ The rest of this README covers Option B. The full design is in [docs/t3-cloud-wo
 
 ## Option B status
 
-Phase 1 (infrastructure), Phase 2 (first-boot bootstrap and the idle stop), and Phase 3 (the `t3` binary on the instance) are written and tested. Phase 4, deploying and checking it on a real instance, started on 2026-12-04: the stack is up, bootstrap, Tailscale, and T3 Connect work, and [docs/first-deploy-log.md](docs/first-deploy-log.md) lists what happened and what is still unconfirmed. Setup, step by step: [docs/cloud-setup.md](docs/cloud-setup.md). After that: [docs/ios-shortcuts.md](docs/ios-shortcuts.md) for the phone buttons, [docs/disaster-recovery.md](docs/disaster-recovery.md) when something breaks.
+Phase 1 (infrastructure), Phase 2 (first-boot bootstrap and the idle stop), and Phase 3 (the `t3` binary on the instance) are written and tested. Phase 4, deploying and checking it on a real instance, ran from 2026-12-04 to 2026-12-12 and ended with a teardown. Agents ran from the phone; sign-ins survived stops, starts and an instance replacement; the idle stop, phone buttons and snapshot restore worked. [docs/first-deploy-log.md](docs/first-deploy-log.md) has the timeline, the errors, and the few items still unconfirmed. Setup, step by step: [docs/cloud-setup.md](docs/cloud-setup.md). After that: [docs/ios-shortcuts.md](docs/ios-shortcuts.md) for the phone buttons, [docs/disaster-recovery.md](docs/disaster-recovery.md) when something breaks.
 
 ## Layout
 

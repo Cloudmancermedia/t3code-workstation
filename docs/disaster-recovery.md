@@ -21,7 +21,7 @@ aws ssm start-session --target "$INSTANCE"
 sudo workstation-bootstrap
 ```
 
-If you use Tailscale and it lost its identity, re-enroll with `sudo tailscale up --ssh` ([cloud-setup.md step 4](cloud-setup.md#step-4-optional-enroll-tailscale-for-ssh)).
+If you use Tailscale and it lost its identity, re-enroll with `sudo tailscale up --ssh` ([cloud-setup.md appendix](cloud-setup.md#appendix-ssh-with-tailscale-optional)).
 
 ## 2. Get a file back from a snapshot
 
@@ -69,7 +69,7 @@ Needed for an AMI change, or when the instance itself is lost. CloudFormation ca
 5. The new instance boots, attaches the volume, and runs bootstrap, which finds the existing filesystem and mounts it. On the first run, bootstrap took under a minute, because the user tools are on the data volume. Check with `cloud-init status` (wait for `status: done`) and `findmnt /home/ubuntu` over Session Manager.
 6. If you use Tailscale, re-enroll it (`sudo tailscale up --ssh`), then remove the old machine from the Tailscale admin console. The new instance comes up logged out of Tailscale.
 7. Run `t3 service protect --yes` again as `ubuntu`, then `t3 service restart`. Half of its drop-ins live under `/etc/systemd`, on the root disk, so a new instance doesn't have them, and the server takes its out-of-memory priority only after a restart.
-8. Open T3 on your phone. The T3 Connect identity lives in `~/.t3` on the data volume, so the workstation comes back without re-enrolling (`t3 connect status` was reachable straight away on the first run). GitHub, Claude and the Git config also live on the data volume and carry over. If T3 doesn't reconnect, run [cloud-setup.md step 5](cloud-setup.md#step-5-sign-in-to-t3-connect) again.
+8. Open T3 on your phone. The T3 Connect identity lives in `~/.t3` on the data volume, so the workstation comes back without re-enrolling (`t3 connect status` was reachable straight away on the first run). GitHub, Claude and the Git config also live on the data volume and carry over. If T3 doesn't reconnect, run [cloud-setup.md step 4](cloud-setup.md#step-4-sign-in-to-t3-connect) again.
 
 CloudFormation deletes the old, already-detached volume attachment without an error (seen 2026-12-12).
 
