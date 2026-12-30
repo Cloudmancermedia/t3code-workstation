@@ -33,7 +33,7 @@ export class PowerController extends Construct {
 
     this.function = new NodejsFunction(this, 'Function', {
       entry: path.join(__dirname, '../../lambda/power-controller/handler.ts'),
-      runtime: Runtime.NODEJS_24_X,
+      runtime: Runtime.NODEJS_26_X,
       architecture: Architecture.ARM_64,
       memorySize: 128,
       timeout: Duration.seconds(10),
