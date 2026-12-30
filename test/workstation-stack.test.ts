@@ -229,7 +229,7 @@ describe('power controller', () => {
       Architectures: ['arm64'],
       MemorySize: 128,
       Timeout: 10,
-      Runtime: Match.stringLikeRegexp('^nodejs'),
+      Runtime: 'nodejs26.x',
       Environment: {
         Variables: Match.objectLike({
           INSTANCE_ID: { Ref: Match.stringLikeRegexp('Instance') },
